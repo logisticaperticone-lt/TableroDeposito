@@ -1,0 +1,46 @@
+REGLAS DE FIRESTORE PARA EL TABLERO DEPÓSITO
+Proyecto: planificador-logistica-total → Firestore Database → pestaña Reglas.
+No hay que borrar nada: son 3 cambios sobre las reglas que ya tenés. Al final, tocá "Publicar".
+
+------------------------------------------------------------------------------------------
+1) AGREGAR estas funciones justo DEBAJO de la línea que empieza con  "function esLector()"
+------------------------------------------------------------------------------------------
+
+    // ================= TABLERO DEPÓSITO: usuarios en deposito_config/usuarios =================
+    function accesoDep() { return get(/databases/$(database)/documents/deposito_config/usuarios).data; }
+    function hayDep()    { return exists(/databases/$(database)/documents/deposito_config/usuarios); }
+    function conGoogle() { return request.auth != null && request.auth.token.email != null
+                                  && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    function esAdminDep()  { return conGoogle() && (miMail() == 'ivojorgevich1932001@gmail.com'
+                                  || (hayDep() && miMail() in accesoDep().admins)); }
+    function esLectorDep() { return esAdminDep() || (conGoogle() && hayDep() && miMail() in accesoDep().lectores); }
+
+------------------------------------------------------------------------------------------
+2) CAMBIAR estas dos líneas (se les agrega  "|| esLectorDep()"  para que el depósito lea las ventas)
+------------------------------------------------------------------------------------------
+
+ANTES:
+    match /tablero_docs/{doc=**} { allow read: if esLector(); }
+    match /tablero_config/mapeos  { allow read: if esLector(); }
+DESPUÉS:
+    match /tablero_docs/{doc=**} { allow read: if esLector() || esLectorDep(); }
+    match /tablero_config/mapeos  { allow read: if esLector() || esLectorDep(); }
+
+(Si tienen un comentario al final, dejalo; solo cambia lo de "allow read".)
+
+------------------------------------------------------------------------------------------
+3) AGREGAR estas 3 líneas debajo de la línea de  "match /tablero_wapi/"
+------------------------------------------------------------------------------------------
+
+    match /deposito_config/{doc}  { allow read: if esLectorDep(); allow write: if esAdminDep(); }   // usuarios, cortes y conversiones
+    match /deposito_cierres/{doc} { allow read: if esLectorDep(); allow write: if esAdminDep(); }   // "Cerrar ABC del mes"
+    match /deposito_docs/{doc=**} { allow read: if esLectorDep(); }                                  // bajada del depósito (la escribe GitHub con la llave)
+
+------------------------------------------------------------------------------------------
+Qué hace
+------------------------------------------------------------------------------------------
+- El tablero comercial queda igual: sus usuarios siguen en tablero_config/usuarios.
+- El depósito tiene su propia lista (⚙ Ajustes → Usuarios del tablero depósito). Un lector del depósito
+  puede leer las ventas (las necesita para el ABC) pero NO ve ni toca los Ajustes del comercial.
+- ivojorgevich1932001@gmail.com es siempre admin del depósito (así se puede crear la lista la primera vez).
+- Solo se entra con Google.

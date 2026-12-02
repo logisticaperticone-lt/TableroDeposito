@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tablero Depósito · Logística Total</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<style>
+:root{
+  /* paleta del planificador (grafito + naranja Logística Total) */
+  --bg:#f3f4f6; --surface:#ffffff; --ink:#1f2328; --ink2:#667085; --line:#e3e6eb; --axis:#c2c2c2;
+  --brand:#2b2f36; --brand2:#3a3f48; --accent:#f07f1d; --accent-dark:#c96a10; --hover:rgba(240,127,29,.07);
+  --up:#11663a; --down:#b3261e; --warn:#7a5b00;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#9c9c9c;
+  --r:8px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+button,select,input{font:inherit}
+.hidden{display:none!important}
+
+/* header */
+header{background:linear-gradient(90deg,#0d0f12 0%,#1a1d22 100%);color:#fff;display:flex;align-items:center;gap:12px;padding:8px 18px;position:sticky;top:0;z-index:30;height:58px}
+header .logo{height:40px;width:auto}
+header h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.3px;line-height:1.15}
+header h1 small{display:block;font-weight:400;font-size:11px;opacity:.7;letter-spacing:.2px}
+header .estado{font-size:12px;opacity:.85;margin-left:auto;text-align:right}
+header button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:5px 10px;cursor:pointer}
+header button:hover{background:rgba(255,255,255,.22)}
+header .varmodo{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.95;margin-left:18px}
+header .varmodo span{opacity:.75;text-transform:uppercase;letter-spacing:.3px}
+header .varmodo .sw{display:inline-flex;border:1px solid rgba(255,255,255,.3);border-radius:6px;overflow:hidden}
+header .varmodo .sw button{border:0;border-radius:0;padding:4px 9px;background:transparent}
+header .varmodo .sw button.on{background:#e8742b;color:#fff}
+nav.tabs{display:flex;gap:4px;background:#1a1d22;padding:6px 12px;position:sticky;top:58px;z-index:29;overflow-x:auto;border-bottom:3px solid var(--accent)}
+nav.tabs button{background:transparent;border:0;color:#d5d8de;padding:6px 14px;cursor:pointer;white-space:nowrap;font-weight:700;font-size:12.5px;border-radius:6px}
+nav.tabs button.on{background:var(--brand2);color:#fff;box-shadow:inset 0 -3px 0 var(--accent)}
+nav.tabs button:hover{background:var(--brand2);color:#fff}
+
+/* filtros */
+.filtros{background:var(--surface);border-bottom:1px solid var(--line);padding:8px 14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;position:sticky;top:101px;z-index:28}
+.f{position:relative}
+.f>button{background:#fff;border:1px solid #d5d9e0;border-radius:6px;padding:4px 9px;cursor:pointer;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.f>button b{font-weight:600;color:var(--ink2);margin-right:4px;font-size:11px;text-transform:uppercase;letter-spacing:.3px}
+.f.activo>button{border-color:var(--accent);background:#fff4ea}
+.f select{border:1px solid #d5d9e0;border-radius:6px;padding:4px 6px;background:#fff}
+.pop{position:absolute;top:calc(100% + 4px);left:0;background:#fff;border:1px solid #d5d9e0;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);width:280px;z-index:50;padding:8px}
+.pop input[type=search]{width:100%;padding:5px 8px;border:1px solid #d5d9e0;border-radius:6px;margin-bottom:6px}
+.pop .lista{max-height:280px;overflow:auto}
+.pop label{display:flex;gap:6px;align-items:center;padding:3px 4px;border-radius:4px;cursor:pointer}
+.pop label:hover{background:var(--hover)}
+.pop .acc{display:flex;justify-content:space-between;margin-top:6px;gap:6px}
+.pop .acc button{border:1px solid #d5d9e0;background:#fff;border-radius:6px;padding:3px 8px;cursor:pointer}
+.limpiar{border:0;background:none;color:var(--accent);cursor:pointer;padding:4px 6px}
+
+main{padding:14px;max-width:1700px;margin:0 auto}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(560px,1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-width:0}
+.card h3{margin:0 0 2px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+.card h3 .sub{font-weight:400;color:var(--ink2);font-size:12px}
+.card .tools{margin-left:auto;display:flex;gap:6px}
+.card .tools button,.btn{border:1px solid #d5d9e0;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px;color:var(--ink2)}
+.card .tools button:hover,.btn:hover{border-color:var(--accent);color:var(--accent)}
+.nota{color:var(--ink2);font-size:12px;margin:2px 0 8px}
+
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+.tile{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r);padding:10px 14px}
+.tile .t{color:var(--ink2);font-size:11px;text-transform:uppercase;letter-spacing:.4px;font-weight:600}
+.tile .v{font-size:24px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:12px;color:var(--ink2);margin-top:2px}
+
+/* tablas */
+.tw{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:6px;margin-top:8px}
+table.tt{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+.tt th{position:sticky;top:0;background:var(--brand);z-index:2;font-weight:600;color:#fff;font-size:11.5px;text-align:center;padding:6px 12px;border-bottom:2px solid var(--accent);white-space:nowrap;cursor:pointer;user-select:none}
+.tt th .rz{position:absolute;top:0;right:-3px;width:7px;height:100%;cursor:col-resize;z-index:4}
+.tt th .rz:hover,.tt th .rz.on{background:var(--accent);opacity:.6}
+.tt th.ancho,.tt td.ancho{overflow:hidden;text-overflow:ellipsis}
+.tt th:first-child{text-align:left;left:0;z-index:3}
+.tt th.sorted::after{content:" ▾";color:#ffb26b}
+.tt th.sorted.asc::after{content:" ▴"}
+.tt td{padding:4px 8px;border-bottom:1px solid #f0f0f0;text-align:center;white-space:nowrap}
+.tt td:first-child{text-align:left;position:sticky;left:0;background:inherit;max-width:340px;overflow:hidden;text-overflow:ellipsis}
+.tt tr{background:#fff}
+.tt tr:hover{background:var(--hover)}
+.tt tr.l0 td{font-weight:600}
+.tt tr.l1 td:first-child{padding-left:24px}
+.tt tr.l2 td:first-child{padding-left:42px;color:#333}
+.tt tr.l3 td:first-child{padding-left:58px;color:#444}
+.tt tr.l4 td:first-child{padding-left:74px;color:#555}
+.tt.resumen td,.tt.resumen th{padding:6px 10px}
+.tt.resumen tr.gris td{background:#f3f4f6}
+.tt.diario tr.hoy td{background:#fff4ea;font-weight:700}
+.tt.diario tr.futuro td{color:#b0b4ba}
+.tt.diario tr.nohabil td{background:#fafafa;color:#9aa0a6}
+.tt.cierre tr.sub td{background:#eef0f3;font-weight:700}
+.tt.cierre tr.mesa td{background:#2b2f36;color:#fff;font-weight:700;letter-spacing:.3px}
+.tt.cierre tr.mesa td:first-child{padding-left:8px}
+.tt.cierre tr.submesa td{background:#fff4ea;font-weight:700;color:#7a3e0a}
+.tt.cierre tr.submesa td:first-child{padding-left:14px}
+.tt.cierre tr.sub2 td{background:#f6f7f9;font-weight:700}
+.tt.cierre tr.sub2 td:first-child{padding-left:14px}
+.selmes{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink2)}
+.selmes select{padding:4px 8px;border:1px solid #d5d9e0;border-radius:6px;background:#fff;font-weight:600}
+.tt.cierre tr.sub td:first-child{padding-left:8px}
+.tt.cierre td:first-child{padding-left:22px}
+.tt tr.total td{font-weight:700;background:#eef0f3;position:sticky;bottom:0;border-top:2px solid var(--brand)}
+.tt .tg{display:inline-block;width:14px;color:var(--ink2);cursor:pointer}
+.tt .grp{border-left:1px solid var(--line)}
+.up{color:var(--up);font-weight:600} .down{color:var(--down);font-weight:600}
+.v.up,.v.down{font-weight:700}
+.sem-gris{background:#f1f2f4;color:#555;border-color:#dcdfe4}
+.tt td.cl{cursor:pointer}
+.tt td.cl:hover{text-decoration:underline;text-decoration-color:var(--accent)}
+.tt tr.sel td{background:#fff1e3!important;box-shadow:inset 0 1px 0 #f5c08e,inset 0 -1px 0 #f5c08e}
+.tt tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent),inset 0 1px 0 #f5c08e,inset 0 -1px 0 #f5c08e}
+.cruce{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#fff7ef;border:1px solid #f5c08e;border-radius:8px;padding:6px 10px;margin-bottom:12px;font-size:12.5px}
+.cruce .chip{background:#fff;border:1px solid #f0b47a;border-radius:12px;padding:1px 9px}
+.cruce button{margin-left:auto;border:1px solid #d5d9e0;background:#fff;border-radius:6px;padding:2px 10px;cursor:pointer}
+.sem{display:inline-block;border-radius:6px;padding:1px 7px;font-weight:700;border:1px solid transparent;font-size:12px}
+.sem-rojo{background:#fbe1e1;color:#9b1c1c;border-color:#f0b4b4} .sem-amarillo{background:#fff3d0;color:#7a5b00;border-color:#ecd27a}
+.sem-verde{background:#dff3e8;color:#11663a;border-color:#9fd6b6} .sem-azul{background:#dbeafe;color:#1d4ed8;border-color:#93c5fd}
+.pct-ok{color:var(--up);font-weight:600}
+.pct-mid{color:var(--warn);font-weight:600}
+.pct-low{color:var(--down);font-weight:600}
+.cnc{color:var(--down);font-weight:700}
+.mas{display:block;margin:6px auto 0}
+.buscar-t{border:1px solid #d5d9e0;border-radius:6px;padding:2px 8px;font-size:12px;width:200px}
+.seg{display:inline-flex;border:1px solid #d5d9e0;border-radius:6px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:4px 12px;cursor:pointer;color:var(--ink2)}
+.seg button.on{background:var(--brand);color:#fff}
+
+/* gráfico */
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink2);margin:6px 0 2px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.tip{position:absolute;pointer-events:none;background:#191919;color:#fff;border-radius:6px;padding:6px 9px;font-size:12px;white-space:nowrap;z-index:5;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.tip td{padding:0 4px} .tip td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+
+/* login / carga */
+.pantalla{min-height:calc(100vh - 46px);display:flex;align-items:center;justify-content:center;padding:20px}
+.caja{background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px 28px;width:360px;box-shadow:0 10px 30px rgba(0,0,0,.06)}
+.caja h2{margin:0 0 4px;font-size:18px}
+.caja p{color:var(--ink2);margin:0 0 16px}
+.caja input{width:100%;padding:8px 10px;border:1px solid #d5d9e0;border-radius:6px;margin-bottom:10px}
+.caja .prim{width:100%;background:var(--brand);color:#fff;border:0;border-radius:6px;padding:9px;cursor:pointer;font-weight:600}
+.caja .sec{width:100%;background:#fff;color:var(--brand);border:1px solid var(--brand);border-radius:6px;padding:8px;cursor:pointer;margin-top:10px}
+.err{color:var(--down);font-size:12px;min-height:16px}
+.cargando{color:var(--ink2);padding:40px;text-align:center}
+.caja .google{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;border:1px solid #d5d9e0;border-radius:6px;padding:9px;cursor:pointer;font-weight:600;color:#333}
+.caja .google:hover{background:#f7f8fa}
+.caja .o{text-align:center;color:var(--ink2);font-size:12px;margin:12px 0}
+.pill{background:#fff3cd;color:#7a5a00;border-radius:10px;padding:1px 8px;font-size:11px;margin-left:4px}
+.inp{border:1px solid #d5d9e0;border-radius:5px;padding:3px 6px;font:inherit;background:#fff;min-width:140px}
+.btn.prim{background:var(--brand);color:#fff;border-color:var(--brand);padding:5px 14px;margin-top:8px}
+.btn.prim:hover{background:var(--brand2);color:#fff}
+.badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;font-weight:700;vertical-align:1px}
+.badge.rojo{background:#fde2e2;color:var(--down)} .badge.verde{background:#dff3e3;color:var(--up)}
+tr.tachado td{text-decoration:line-through;opacity:.5}
+.aviso{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:10px 18px;border-radius:8px;color:#fff;z-index:100;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:90vw}
+.aviso.ok{background:#006c10} .aviso.warn{background:#9a6a00} .aviso.err{background:#dc3c3d}
+@media (max-width:700px){ .g2{grid-template-columns:1fr} .filtros{position:static} nav.tabs{top:46px} }
+
+/* ---- propio del tablero depósito ---- */
+:root{ --cA:#257de0; --cB:#f47230; --cC:#00b894; }
+.cls{display:inline-block;min-width:22px;text-align:center;border-radius:5px;padding:0 6px;font-weight:700;font-size:12px;color:#fff}
+.cls.A{background:var(--cA)} .cls.B{background:var(--cB)} .cls.C{background:var(--cC)}
+.cls.x{background:#e3e6eb;color:#667085;font-weight:600}
+.ctrl{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.ctrl b.lb{font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.3px}
+.aviso-box{border-radius:6px;padding:7px 12px;margin:0 0 12px;font-size:12.5px}
+.aviso-box.amar{background:#fff6db;border:1px solid #f2d27a;color:#6b5000}
+.aviso-box.azul{background:#eef5fe;border:1px solid #b9d6fb;color:#1d4ed8}
+.tile.tA{border-left-color:var(--cA)} .tile.tB{border-left-color:var(--cB)} .tile.tC{border-left-color:var(--cC)}
+.zona-txt{font-size:11.5px;fill:#1f2328;font-weight:600}
+.chart .hl{stroke:#1f2328;stroke-width:1;stroke-dasharray:2 3}
+.tt td.num{text-align:right}
+.tt tr.grp td{background:#eef0f3;font-weight:700}
+.tt tr.grp td:first-child{cursor:pointer}
+.mini{font-size:11px;color:var(--ink2);font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <img class="logo" alt="Logística Total" src="data:image/png;base64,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">
+  <h1>TABLERO DEPÓSITO<small>Logística Total SRL · DPO Almacén</small></h1>
+  <div class="estado" id="estado"></div>
+  <button id="btnRecargar" class="hidden" title="Buscar datos nuevos">Actualizar</button>
+  <button id="btnSalir" class="hidden">Salir</button>
+</header>
+
+<div id="pantallaLogin" class="pantalla hidden">
+  <div class="caja">
+    <h2>Ingresar</h2>
+    <p>Tablero del depósito de Logística Total.</p>
+    <button class="google" id="btnGoogle"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg> Entrar con Google</button>
+    <div class="err" id="errLogin"></div>
+  </div>
+</div>
+<div id="cargando" class="cargando hidden">Cargando datos…</div>
+
+<div id="app" class="hidden">
+  <nav class="tabs" id="tabs"></nav>
+  <div class="filtros" id="filtros"></div>
+  <main id="main"></main>
+</div>
+
+<script type="module">
+// ============================================================================ CONFIG
+// Mismo proyecto de Firebase que el tablero comercial: lee las ventas que ya sube la bajada de Chess.
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCdG2zvE3aQeOTJwWTPHUJx-TIKkMw_NhM",
+  authDomain: "planificador-logistica-total.firebaseapp.com",
+  projectId: "planificador-logistica-total",
+  storageBucket: "planificador-logistica-total.firebasestorage.app",
+  messagingSenderId: "594727285843",
+  appId: "1:594727285843:web:bca1169ac01250bed502a6",
+};
+const SUPERADMIN = "ivojorgevich1932001@gmail.com";      // siempre administrador (también está en las reglas)
+const COL_DATOS = "tablero_docs";       // ventas mes x cliente x artículo + maestro de artículos (los sube la bajada del tablero comercial)
+const COL_CFG = "deposito_config";      // usuarios y ajustes de este tablero
+const COL_CIERRES = "deposito_cierres"; // "Cerrar ABC del mes"
+const COL_DEP = "deposito_docs";        // (próximamente) bajada propia del depósito: por fecha de entrega, devoluciones y entregas
+const MESES_HIST = 14;                  // meses que se leen
+const CORTES_DEF = {A: 0.85, B: 0.95};
+
+// ============================================================================ utilidades
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+};
+const nf0 = new Intl.NumberFormat("es-AR", {maximumFractionDigits: 0});
+const nf1 = new Intl.NumberFormat("es-AR", {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const nf2 = new Intl.NumberFormat("es-AR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fHL = v => v == null || !isFinite(v) ? "" : nf1.format(v);
+const fInt = v => v == null || !isFinite(v) ? "" : nf0.format(v);
+const fPal = v => v == null || !isFinite(v) ? "" : nf1.format(v);
+const fPct = v => v == null || !isFinite(v) ? "" : nf1.format(v * 100) + "%";
+const norm = s => String(s ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+const MESES_TXT = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const MESES_LARGO = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const mesTxt = m => `${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`;
+const mesTxtLargo = m => `${MESES_LARGO[+m.slice(5)]} ${m.slice(0, 4)}`;
+const sumarMes = (m, n) => { let y = +m.slice(0, 4), mm = +m.slice(5) + n; while (mm > 12) { y++; mm -= 12; } while (mm < 1) { y--; mm += 12; } return `${y}-${String(mm).padStart(2, "0")}`; };
+const rangoTxt = ms => !ms.length ? "" : ms.length === 1 ? mesTxtLargo(ms[0]) : `${mesTxt(ms[0])} a ${mesTxt(ms[ms.length - 1])}`;
+const fLocal = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("es-AR", {day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit"}); };
+const fechaCorta = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(2, 4) + (iso.length > 10 ? " " + iso.slice(11, 16) : "") : "";
+
+async function gunzipBytes(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}
+async function desdeB64(b64) {
+  const bin = atob(b64); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return JSON.parse(await gunzipBytes(u));
+}
+async function aB64(obj) {
+  const s = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("gzip"));
+  const u = new Uint8Array(await new Response(s).arrayBuffer()); let bin = "";
+  for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+// cache en el navegador: la misma base que usa el tablero comercial (mismos documentos, mismas versiones)
+const idb = {
+  db: null,
+  async open() {
+    if (this.db) return this.db;
+    this.db = await new Promise((res, rej) => {
+      const r = indexedDB.open("tablero_lt", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("docs");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  },
+  async get(k) { try { const db = await this.open(); return await new Promise(r => { const q = db.transaction("docs").objectStore("docs").get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); } catch { return null; } },
+  async set(k, v) { try { const db = await this.open(); await new Promise(r => { const t = db.transaction("docs", "readwrite"); t.objectStore("docs").put(v, k); t.oncomplete = r; t.onerror = r; }); } catch {} },
+};
+function mostrarAviso(t, tipo = "ok") { const a = el("div", {class: "aviso " + tipo}, t); document.body.append(a); setTimeout(() => a.remove(), 5000); }
+let XLSX_LIB = null;
+const libXLSX = async () => XLSX_LIB || (XLSX_LIB = await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs"));
+async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array de arrays)], ...]
+  const X = await libXLSX(); const wb = X.utils.book_new();
+  for (const [n, filas] of hojas) {
+    const ws = X.utils.aoa_to_sheet(filas);
+    const anchos = (filas[0] || []).map((_, j) => ({wch: Math.min(48, Math.max(8, ...filas.slice(0, 300).map(r => String(r[j] ?? "").length + 1)))}));
+    ws["!cols"] = anchos;
+    X.utils.book_append_sheet(wb, ws, n.slice(0, 31));
+  }
+  X.writeFile(wb, nombre.replace(/[\\/:*?"<>|]/g, "-") + ".xlsx");
+}
+
+// ============================================================================ modelo
+const D = {};
+const ST = (() => { const def = {pag: "abc", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas"};
+  try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv})); } catch {} };
+
+function armarModelo(docs, extra) {
+  const b = docs.base;
+  D.hoy = b.corte || b.hoy; D.mesActual = D.hoy.slice(0, 7); D.generado = b.generado || ""; D.conPedidos = !!b.conPedidos;
+  D.A = b.art.map(r => ({cod: r[0], nombre: r[1] || "", marca: r[2], marcaDs: r[3] || "", cal: r[4], calDs: r[5] || "", sabor: r[6] || "",
+                         un: r[7], unDs: r[8] || "", hlBChess: +r[9] || 0, bxpChess: +r[10] || 0}));
+  D.artIdx = new Map(D.A.map((a, i) => [a.cod, i]));
+  const addArt = cod => { let i = D.artIdx.get(cod); if (i === undefined) { i = D.A.length; D.artIdx.set(cod, i);
+    D.A.push({cod, nombre: "(artículo " + cod + ")", marca: 0, marcaDs: "", cal: 0, calDs: "", sabor: "", un: 0, unDs: "", hlBChess: 0, bxpChess: 0}); } return i; };
+  // ventas: mes -> por artículo {HL neto, clientes con compra}
+  D.V = {};
+  for (const [k, d] of Object.entries(docs)) {
+    if (!k.startsWith("mes_") || !d || !d.c) continue;
+    const hl = new Map(), nc = new Map();
+    for (let i = 0; i < d.c.length; i++) { const a = addArt(d.a[i]); hl.set(a, (hl.get(a) || 0) + d.h[i]); if (d.p[i]) nc.set(a, (nc.get(a) || 0) + 1); }
+    D.V[d.mes || k.slice(4)] = {hl, nc};
+  }
+  // bajada propia del depósito (si ya existe): por fecha de entrega, facturado, devuelto y entregas
+  D.dep = {};
+  for (const d of extra.dep || []) {
+    const m = new Map();
+    (d.a || []).forEach((cod, i) => m.set(addArt(cod), {hf: +d.hf[i] || 0, bf: +d.bf[i] || 0, ne: +d.ne[i] || 0, hd: +d.hd[i] || 0, bd: +d.bd[i] || 0, nd: +d.nd[i] || 0}));
+    D.dep[d.mes] = {m, corte: d.corte || ""};
+  }
+  D.meses = Object.keys(D.V).sort();
+  D.mesesDep = Object.keys(D.dep).sort();
+  aplicarMapeos(extra.mapeos);
+  aplicarAjustes(extra.ajustes);
+}
+function aplicarMapeos(mp) {
+  const filas = (mp?.marcas || []).map(r => Array.isArray(r) ? r : [r?.n ?? "", r?.a ?? "", r?.s ?? ""]);
+  const m = new Map(filas.map(r => [norm(r[0]), r]));
+  for (const a of D.A) {
+    const x = m.get(norm(a.marcaDs));
+    a.marcaAgr = x && x[1] ? x[1] : (a.marcaDs || "(en blanco)");
+    a.segCza = x && x[2] ? x[2] : "NO APLICABLE";
+    a.unTxt = a.unDs || "(sin UN)"; a.calTxt = a.calDs || "(sin calibre)"; a.marcaTxt = a.marcaDs || "(en blanco)";
+    a.saborTxt = a.sabor || "(en blanco)"; a.label = `${a.cod} - ${a.nombre}`;
+  }
+}
+function aplicarAjustes(aj) {
+  aj = aj || {};
+  const cA = +aj.cortes?.A, cB = +aj.cortes?.B;
+  D.aj = {cortes: {A: cA > 0 && cA < 1 ? cA : CORTES_DEF.A, B: cB > 0 && cB < 1 ? cB : CORTES_DEF.B}, hlb: {...(aj.hlb || {})}, bxp: {...(aj.bxp || {})},
+          actualizado: aj.actualizado || "", por: aj.por || ""};
+  if (D.aj.cortes.B <= D.aj.cortes.A) D.aj.cortes.B = Math.min(0.999, D.aj.cortes.A + 0.05);
+  for (const a of D.A) {
+    const h = +D.aj.hlb[a.cod], p = +D.aj.bxp[a.cod];
+    a.hlB = h > 0 ? h : a.hlBChess; a.bxp = p > 0 ? p : a.bxpChess; a.hlbAj = h > 0; a.bxpAj = p > 0;
+  }
+  D.cache = new Map();
+}
+
+// ============================================================================ medidas y períodos
+const MEDIDAS = {
+  hl: {t: "HL", u: "HL", f: fHL, meses: 3, uso: "picking"},
+  bu: {t: "Bultos", u: "bultos", f: fInt, meses: 3, uso: "picking"},
+  pa: {t: "Pallets", u: "pallets", f: fPal, meses: 6, uso: "almacenamiento (estibas)"},
+  fr: {t: "Frecuencia", u: "entregas", f: fInt, meses: 3, uso: "picking"},
+};
+const ORDEN_MED = ["hl", "bu", "pa", "fr"];
+const mesesCerrados = () => D.meses.filter(m => m < D.mesActual);
+function periodo(med) {
+  if (ST.preset === "custom" && ST.desde && ST.hasta) return D.meses.filter(m => m >= ST.desde && m <= ST.hasta);
+  const n = ST.preset === "auto" ? MEDIDAS[med].meses : +ST.preset;
+  return mesesCerrados().slice(-n);
+}
+const usaDep = meses => meses.length > 0 && meses.every(m => D.dep[m]);
+const medT = (med, meses) => med === "fr" && !usaDep(meses) ? "Frecuencia (aprox.)" : MEDIDAS[med].t;
+const medU = (med, meses) => med === "fr" && !usaDep(meses) ? "clientes·mes" : MEDIDAS[med].u;
+
+// valores por artículo en los meses dados; NaN = tuvo movimiento pero falta la conversión
+function valores(med, meses) {
+  const key = med + "|" + meses.join(",");
+  if (D.cache.has(key)) return D.cache.get(key);
+  const n = D.A.length, dep = usaDep(meses);
+  const hl = new Float64Array(n), bu = new Float64Array(n), fr = new Float64Array(n), sinConv = new Uint8Array(n);
+  for (const m of meses) {
+    if (dep) { for (const [a, x] of D.dep[m].m) { hl[a] += x.hf - x.hd; bu[a] += x.bf - x.bd; fr[a] += x.ne; } }
+    else {
+      const V = D.V[m]; if (!V) continue;
+      for (const [a, h] of V.hl) { hl[a] += h; const hb = D.A[a].hlB; if (hb > 0) bu[a] += h / hb; else if (Math.abs(h) > 1e-6) sinConv[a] = 1; }
+      for (const [a, c] of V.nc) fr[a] += c;
+    }
+  }
+  let v;
+  if (med === "hl") v = hl;
+  else if (med === "fr") v = fr;
+  else if (med === "bu") { v = bu; for (let a = 0; a < n; a++) if (sinConv[a]) v[a] = NaN; }
+  else { v = new Float64Array(n); for (let a = 0; a < n; a++) { const p = D.A[a].bxp; v[a] = sinConv[a] ? NaN : p > 0 ? bu[a] / p : (Math.abs(bu[a]) > 1e-6 ? NaN : 0); } }
+  const r = {v, hl};
+  D.cache.set(key, r); return r;
+}
+// ranking ABC de una lista [art, valor]
+function rankear(items) {
+  items.sort((p, q) => q[1] - p[1] || D.A[p[0]].cod - D.A[q[0]].cod);
+  const tot = items.reduce((s, x) => s + x[1], 0), {A, B} = D.aj.cortes;
+  let acc = 0; const rows = [], map = new Map();
+  items.forEach(([a, x], i) => { const prev = tot ? acc / tot : 0; acc += x;
+    const r = {a, v: x, pct: tot ? x / tot : 0, acum: tot ? acc / tot : 0, cl: prev < A - 1e-9 ? "A" : prev < B - 1e-9 ? "B" : "C", rank: i + 1};
+    rows.push(r); map.set(a, r); });
+  return {rows, map, tot};
+}
+// ABC de una medida: universo = artículos que pasan "incluir" (null = todos)
+function calcABC(med, meses, incluir) {
+  const {v, hl} = valores(med, meses); const items = []; const sinDato = [];
+  for (let a = 0; a < v.length; a++) {
+    if (incluir && !incluir[a]) continue;
+    const x = v[a];
+    if (Number.isNaN(x)) { sinDato.push(a); continue; }
+    if (x > 1e-9 && hl[a] > -1e9) items.push([a, x]);
+  }
+  return {...rankear(items), sinDato};
+}
+
+// ============================================================================ filtros (atributos del artículo)
+const FILTROS = [
+  {k: "un", t: "Unidad de negocio", get: a => a.unTxt},
+  {k: "seg", t: "Segmento CZA", get: a => a.segCza},
+  {k: "magr", t: "Marca", get: a => a.marcaAgr},
+  {k: "marca", t: "Marca (detalle)", get: a => a.marcaTxt},
+  {k: "cal", t: "Calibre", get: a => a.calTxt},
+  {k: "sab", t: "Sabor", get: a => a.saborTxt},
+  {k: "art", t: "Artículo", get: a => a.label},
+];
+const SEL = {};
+let artOk = null, movidos = null;
+function calcMovidos() {     // artículos con algún movimiento en los meses cargados (para las listas de los filtros)
+  movidos = new Uint8Array(D.A.length);
+  for (const m of D.meses) for (const [a, h] of D.V[m].hl) if (Math.abs(h) > 1e-6) movidos[a] = 1;
+  for (const m of D.mesesDep) for (const [a] of D.dep[m].m) movidos[a] = 1;
+}
+function aplicarFiltros() {
+  const fs = FILTROS.filter(f => SEL[f.k]?.size);
+  artOk = new Uint8Array(D.A.length);
+  D.A.forEach((a, i) => { artOk[i] = fs.every(f => SEL[f.k].has(f.get(a))) ? 1 : 0; });
+}
+const hayFiltros = () => FILTROS.some(f => SEL[f.k]?.size);
+function opciones(f) {     // en cascada: lo que queda con los OTROS filtros
+  const otros = FILTROS.filter(x => x.k !== f.k && SEL[x.k]?.size), set = new Set();
+  D.A.forEach((a, i) => { if (!movidos[i]) return; if (otros.every(x => SEL[x.k].has(x.get(a)))) set.add(f.get(a)); });
+  return [...set].sort((a, b) => a.localeCompare(b, "es"));
+}
+let popAbierto = null;
+function cerrarPop() { if (popAbierto) { popAbierto.remove(); popAbierto = null; } }
+document.addEventListener("click", e => { if (popAbierto && !popAbierto.contains(e.target) && !e.target.closest(".f>button")) cerrarPop(); });
+function dibujarFiltros() {
+  const cont = $("#filtros"); cont.innerHTML = "";
+  for (const f of FILTROS) {
+    const s = SEL[f.k], txt = !s?.size ? "Todos" : s.size === 1 ? [...s][0] : `${s.size} elegidos`;
+    const wrap = el("div", {class: "f" + (s?.size ? " activo" : "")});
+    wrap.append(el("button", {onclick: e => { e.stopPropagation(); abrirPop(f, wrap); }}, el("b", {}, f.t), txt));
+    cont.append(wrap);
+  }
+  if (hayFiltros()) cont.append(el("button", {class: "limpiar", onclick: () => { FILTROS.forEach(f => delete SEL[f.k]); aplicarFiltros(); refrescar(); }}, "Limpiar filtros"));
+}
+function abrirPop(f, wrap) {
+  cerrarPop();
+  const ops = opciones(f), cur = new Set(SEL[f.k] || []), lista = el("div", {class: "lista"});
+  const pintar = q => {
+    lista.innerHTML = ""; const nq = norm(q);
+    const vis = ops.filter(o => !nq || norm(o).includes(nq)).slice(0, 500);
+    for (const o of vis) { const cb = el("input", {type: "checkbox"}); cb.checked = cur.has(o); cb.onchange = () => cb.checked ? cur.add(o) : cur.delete(o); lista.append(el("label", {}, cb, o)); }
+    if (!vis.length) lista.append(el("div", {class: "nota"}, "Sin resultados"));
+  };
+  const busc = el("input", {type: "search", placeholder: "Buscar…", oninput: e => pintar(e.target.value)});
+  const pop = el("div", {class: "pop", onclick: e => e.stopPropagation()}, busc, lista,
+    el("div", {class: "acc"},
+      el("button", {onclick: () => { cur.clear(); pintar(busc.value); }}, "Ninguno"),
+      el("button", {onclick: cerrarPop}, "Cancelar"),
+      el("button", {style: "background:var(--brand);color:#fff;border-color:var(--brand)", onclick: () => {
+        if (cur.size) SEL[f.k] = cur; else delete SEL[f.k];
+        cerrarPop(); aplicarFiltros(); refrescar(); }}, "Aplicar")));
+  wrap.append(pop); popAbierto = pop; pintar(""); busc.focus();
+}
+
+// ============================================================================ piezas de pantalla
+const seg = (ops, val, set) => el("div", {class: "seg"}, ...ops.map(([k, t]) => el("button", {class: val === k ? "on" : "", onclick: () => { set(k); guardarEstado(); refrescar(); }}, t)));
+const badge = cl => cl ? el("span", {class: "cls " + cl}, cl) : el("span", {class: "cls x", title: "sin movimiento o sin dato"}, "–");
+const tile = (t, v, d, cls = "") => el("div", {class: "tile " + cls}, el("div", {class: "t"}, t), el("div", {class: "v"}, v), el("div", {class: "d"}, d || ""));
+
+function controlesPeriodo(med) {
+  const meses = periodo(med);
+  const selM = (val, set) => { const s = el("select", {class: "inp", style: "min-width:0", onchange: e => { set(e.target.value); refrescar(); }});
+    [...D.meses].reverse().forEach(m => s.append(el("option", {value: m}, mesTxtLargo(m) + (m === D.mesActual ? " (en curso)" : "")))); s.value = val; return s; };
+  const box = el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Período"),
+    seg([["auto", `Recomendado (${MEDIDAS[med].meses} meses)`], ["3", "3 meses"], ["6", "6 meses"], ["12", "12 meses"], ["custom", "Elegir…"]], ST.preset, v => {
+      ST.preset = v; if (v === "custom" && (!ST.desde || !ST.hasta)) { const p = mesesCerrados().slice(-3); ST.desde = p[0] || D.meses[0]; ST.hasta = p[p.length - 1] || D.mesActual; } }));
+  if (ST.preset === "custom") box.append(el("label", {class: "selmes"}, "Desde", selM(ST.desde, v => ST.desde = v)), el("label", {class: "selmes"}, "Hasta", selM(ST.hasta, v => ST.hasta = v)));
+  box.append(el("span", {class: "nota", style: "margin:0"}, meses.length ? `${rangoTxt(meses)} · ${meses.length} ${meses.length === 1 ? "mes" : "meses"}` + (meses.includes(D.mesActual) ? " (incluye el mes en curso, incompleto)" : "") : "sin meses en ese rango"));
+  return box;
+}
+function controlesMedida() {
+  const meses = periodo(ST.medida);
+  return el("div", {class: "ctrl"}, el("b", {class: "lb"}, "ABC por"),
+    seg(ORDEN_MED.map(k => [k, k === "fr" && !usaDep(periodo("fr")) ? "Frecuencia (aprox.)" : MEDIDAS[k].t]), ST.medida, v => ST.medida = v),
+    el("span", {class: "nota", style: "margin:0"}, ST.medida === "pa" ? "Pallets: para ubicar en la zona de almacenamiento (estibas)." : "HL / bultos / frecuencia: para la cancha de picking."));
+}
+function avisosFuente(med, meses, sinDato) {
+  const out = [];
+  const dep = usaDep(meses);
+  if (med === "fr" && !dep) out.push(el("div", {class: "aviso-box amar"}, el("b", {}, "⚠ Frecuencia aproximada. "),
+    "Hoy se cuenta, por artículo, cuántos clientes lo compraron en cada mes del período (sumando los meses). No son las veces reales que se pickeó: un cliente que recibe 4 veces en el mes cuenta 1. ",
+    "Va a ser exacta cuando esté activa la bajada propia del depósito (entregas por día)."));
+  if (sinDato && sinDato.length) out.push(el("div", {class: "aviso-box amar"}, el("b", {}, `⚠ ${sinDato.length} artículo${sinDato.length > 1 ? "s" : ""} con venta y sin conversión`),
+    ` (${med === "pa" ? "HL por bulto o bultos por pallet" : "HL por bulto"}): quedan fuera de este ABC. `,
+    sinDato.slice(0, 6).map(a => D.A[a].label).join(" · ") + (sinDato.length > 6 ? " …" : ""), D.esAdmin ? " — se cargan en ⚙ Ajustes → Conversiones." : ""));
+  return out;
+}
+
+// ---------- tabla plana ordenable (con buscador y Excel)
+const ESTADO_T = {};
+function tablaPlana(id, titulo, sub, cols, filas, opts = {}) {
+  const est = ESTADO_T[id] || (ESTADO_T[id] = {orden: opts.orden ?? 0, asc: opts.asc ?? true, q: "", limite: 400});
+  const card = el("div", {class: "card", style: opts.estilo || ""});
+  const tw = el("div", {class: "tw", style: opts.alto ? `max-height:${opts.alto}px` : ""});
+  const busc = el("input", {class: "buscar-t", type: "search", placeholder: "Buscar artículo…", value: est.q, oninput: e => { est.q = e.target.value; pintar(); }});
+  card.append(el("h3", {}, titulo, sub ? el("span", {class: "sub"}, sub) : null,
+    el("div", {class: "tools"}, opts.sinBuscar ? null : busc, el("button", {onclick: () => bajarExcel(opts.archivo || titulo, [[opts.hoja || "Datos", aExcel()]])}, "Excel"))));
+  if (opts.nota) card.append(el("div", {class: "nota"}, opts.nota));
+  card.append(tw);
+  const vis = () => { const q = norm(est.q); let fs = q ? filas.filter(f => norm(f._txt ?? "").includes(q)) : filas.slice();
+    const c = cols[est.orden]; if (c) { const k = c.sort || c.get;
+      fs.sort((x, y) => { const a = k(x), b = k(y); const na = a == null || (typeof a === "number" && !isFinite(a)), nb = b == null || (typeof b === "number" && !isFinite(b));
+        if (na || nb) return na && nb ? 0 : na ? 1 : -1; const r = typeof a === "number" ? a - b : String(a).localeCompare(String(b), "es"); return est.asc ? r : -r; }); }
+    return fs; };
+  const aExcel = () => [cols.map(c => c.t), ...vis().map(f => cols.map(c => { const v = c.xl ? c.xl(f) : c.get(f); return typeof v === "number" ? (isFinite(v) ? Math.round(v * 10000) / 10000 : "") : (v ?? ""); }))];
+  function pintar() {
+    const fs = vis();
+    const thead = el("thead", {}, el("tr", {}, ...cols.map((c, j) => el("th", {class: est.orden === j ? "sorted" + (est.asc ? " asc" : "") : "", title: c.tip || "", style: j ? "" : "text-align:left",
+      onclick: () => { if (est.orden === j) est.asc = !est.asc; else { est.orden = j; est.asc = !!c.asc; } pintar(); }}, c.t))));
+    const tb = el("tbody", {}, ...fs.slice(0, est.limite).map(f => el("tr", {}, ...cols.map((c, j) => {
+      const v = c.get(f), cont = c.fmt ? c.fmt(v, f) : v;
+      return el("td", {class: (c.num ? "num " : "") + (c.cls ? c.cls(v, f) : ""), style: !c.num && typeof cont === "string" ? "text-align:left" : null}, cont ?? "");
+    }))));
+    const tabla = el("table", {class: "tt"}, thead, tb);
+    if (opts.total) tabla.append(el("tfoot", {}, el("tr", {class: "total"}, ...opts.total(fs).map((x, j) => el("td", {class: j ? "num" : ""}, x ?? "")))));
+    tw.innerHTML = ""; tw.append(tabla);
+    if (fs.length > est.limite) tw.append(el("button", {class: "btn mas", onclick: () => { est.limite += 1000; pintar(); }}, `Mostrar más (${fs.length - est.limite} filas más)`));
+  }
+  pintar();
+  return card;
+}
+
+// ---------- gráfico: curva ABC (porcentaje acumulado del volumen vs. SKUs ordenados)
+function graficoCurva(rows, med, meses) {
+  const W = 1100, H = 300, ml = 46, mr = 16, mt = 30, mb = 34, n = rows.length;
+  if (!n) return el("div", {class: "nota"}, "Sin datos para graficar.");
+  const {A, B} = D.aj.cortes;
+  const x = i => ml + (W - ml - mr) * (i / n), y = p => mt + (H - mt - mb) * (1 - p);
+  const nA = rows.filter(r => r.cl === "A").length, nB = rows.filter(r => r.cl === "B").length, nC = n - nA - nB;
+  const vol = cl => rows.filter(r => r.cl === cl).reduce((s, r) => s + r.pct, 0);
+  const col = {A: "#257de0", B: "#f47230", C: "#00b894"};
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Curva ABC">`;
+  [["A", 0, nA], ["B", nA, nA + nB], ["C", nA + nB, n]].forEach(([cl, i0, i1]) => {
+    if (i1 <= i0) return;
+    svg += `<rect x="${x(i0)}" y="${mt}" width="${Math.max(1, x(i1) - x(i0) - 2)}" height="${H - mt - mb}" fill="${col[cl]}" opacity=".09"/>`;
+  });
+  for (const p of [0, .25, .5, .75, 1]) svg += `<line x1="${ml}" x2="${W - mr}" y1="${y(p)}" y2="${y(p)}" stroke="${p === 0 ? "#c2c2c2" : "#ececec"}"/><text x="${ml - 7}" y="${y(p) + 4}" text-anchor="end" font-size="11" fill="#666">${p * 100}%</text>`;
+  for (const [p, t] of [[A, "A"], [B, "B"]]) svg += `<line x1="${ml}" x2="${W - mr}" y1="${y(p)}" y2="${y(p)}" stroke="#8a8f98" stroke-dasharray="4 4"/><text x="${ml + 8}" y="${y(p) - 5}" font-size="11" fill="#555">corte ${t}: ${nf0.format(p * 100)}%</text>`;
+  const paso = n <= 20 ? 1 : n <= 60 ? 10 : n <= 200 ? 25 : n <= 500 ? 50 : 100;
+  for (let i = paso; i <= n; i += paso) svg += `<text x="${x(i)}" y="${H - mb + 15}" text-anchor="middle" font-size="10.5" fill="#666">${i}</text>`;
+  svg += `<text x="${(ml + W - mr) / 2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="#666">SKUs ordenados de mayor a menor ${MEDIDAS[med].u === "HL" ? "volumen" : MEDIDAS[med].u}</text>`;
+  let d = `M${x(0).toFixed(1)},${y(0).toFixed(1)}`;
+  rows.forEach((r, i) => { d += `L${x(i + 1).toFixed(1)},${y(r.acum).toFixed(1)}`; });
+  svg += `<path d="${d}" fill="none" stroke="#2b2f36" stroke-width="2" stroke-linejoin="round"/>`;
+  [["A", 0, nA], ["B", nA, nA + nB], ["C", nA + nB, n]].forEach(([cl, i0, i1]) => {
+    if (i1 <= i0) return;
+    const cx = x(i0) + 6;
+    svg += `<rect x="${cx}" y="${mt - 19}" width="10" height="10" rx="2" fill="${col[cl]}"/><text class="zona-txt" x="${cx + 14}" y="${mt - 10}">${cl} · ${i1 - i0} SKUs · ${nf1.format(vol(cl) * 100)}%</text>`;
+  });
+  svg += `<line class="hl hidden" x1="0" x2="0" y1="${mt}" y2="${H - mb}"/><circle class="pt hidden" r="4.5" fill="#fff" stroke="#2b2f36" stroke-width="2"/>`;
+  svg += `<rect class="hit" x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent"/></svg>`;
+  const box = el("div", {class: "chart", html: svg}), tip = el("div", {class: "tip hidden"}); box.append(tip);
+  const s = box.querySelector("svg"), hl = s.querySelector(".hl"), pt = s.querySelector(".pt"), hit = s.querySelector(".hit");
+  hit.addEventListener("mousemove", e => {
+    const bb = s.getBoundingClientRect(), k = W / bb.width, mx = (e.clientX - bb.left) * k;
+    const i = Math.min(n, Math.max(1, Math.round((mx - ml) / (W - ml - mr) * n))), r = rows[i - 1];
+    hl.setAttribute("x1", x(i)); hl.setAttribute("x2", x(i)); hl.classList.remove("hidden");
+    pt.setAttribute("cx", x(i)); pt.setAttribute("cy", y(r.acum)); pt.classList.remove("hidden");
+    const a = D.A[r.a];
+    tip.innerHTML = `<b>#${r.rank} · ${a.label}</b><table><tr><td>${medT(med, meses)}</td><td>${MEDIDAS[med].f(r.v)} ${medU(med, meses)}</td></tr><tr><td>Participación</td><td>${fPct(r.pct)}</td></tr><tr><td>Acumulado</td><td>${fPct(r.acum)}</td></tr><tr><td>Clase</td><td><b>${r.cl}</b></td></tr></table>`;
+    tip.classList.remove("hidden");
+    const bx = box.getBoundingClientRect(); let lx = e.clientX - bx.left + 14; if (lx + 280 > bx.width) lx -= 300;
+    tip.style.left = lx + "px"; tip.style.top = Math.max(0, e.clientY - bx.top - 60) + "px";
+  });
+  hit.addEventListener("mouseleave", () => { tip.classList.add("hidden"); hl.classList.add("hidden"); pt.classList.add("hidden"); });
+  return box;
+}
+
+// ============================================================================ páginas
+const PAGINAS = {};
+
+// ---------- 1. CURVA ABC
+PAGINAS.abc = {t: "Curva ABC", r() {
+  const p = el("div"), med = ST.medida, meses = periodo(med);
+  p.append(controlesMedida(), controlesPeriodo(med));
+  p.append(el("div", {class: "ctrl", style: "margin-top:-4px"}, el("b", {class: "lb"}, "Clase calculada sobre"),
+    seg([["filtro", "Lo filtrado (la cancha)"], ["todo", "Todo el depósito"]], ST.sobre, v => ST.sobre = v),
+    el("span", {class: "nota", style: "margin:0"}, ST.sobre === "filtro" ? "Los % y la clase se calculan solo con los artículos que dejan los filtros de arriba." : "La clase es la del ABC de todo el depósito; los filtros solo eligen qué artículos se ven.")));
+  if (!meses.length) { p.append(el("div", {class: "card"}, el("h3", {}, "No hay meses para ese período"))); return p; }
+  const R = calcABC(med, meses, ST.sobre === "filtro" ? artOk : null);
+  p.append(...avisosFuente(med, meses, R.sinDato.filter(a => artOk[a])));
+  const vis = R.rows.filter(r => artOk[r.a]), totVis = vis.reduce((s, r) => s + r.v, 0);
+  const cuenta = cl => vis.filter(r => r.cl === cl), volCl = cl => cuenta(cl).reduce((s, r) => s + r.v, 0);
+  const U = medU(med, meses), F = MEDIDAS[med].f;
+  p.append(el("div", {class: "tiles"},
+    tile("SKUs con movimiento", nf0.format(vis.length), `${F(totVis)} ${U} · ${rangoTxt(meses)}`),
+    ...["A", "B", "C"].map(cl => tile(`Clase ${cl}`, nf0.format(cuenta(cl).length) + " SKUs",
+      `${totVis ? fPct(volCl(cl) / totVis) : ""} del ${med === "fr" ? "total" : "volumen"} · ${F(volCl(cl))} ${U}`, "t" + cl))));
+  const tituloCurva = ST.sobre === "todo" && hayFiltros() ? "Curva ABC de todo el depósito" : "Curva ABC";
+  p.append(el("div", {class: "card", style: "margin-bottom:14px"},
+    el("h3", {}, tituloCurva, el("span", {class: "sub"}, `${medT(med, meses)} · ${rangoTxt(meses)} · cortes A ${nf0.format(D.aj.cortes.A * 100)}% · B ${nf0.format(D.aj.cortes.B * 100)}% · C 100%`)),
+    graficoCurva(R.rows, med, meses)));
+  // clases en las otras medidas (para comparar)
+  const otras = Object.fromEntries(ORDEN_MED.map(k => { const ms = periodo(k); return [k, {ms, R: k === med ? R : calcABC(k, ms, ST.sobre === "filtro" ? artOk : null)}]; }));
+  const valDe = (k, a) => { const x = valores(k, otras[k].ms).v[a]; return x; };
+  const filas = vis.map(r => ({...r, art: D.A[r.a], _txt: D.A[r.a].label}));
+  const cols = [
+    {t: "#", get: f => f.rank, num: true, asc: true},
+    {t: "Artículo", get: f => f.art.label, asc: true},
+    {t: "Unidad de negocio", get: f => f.art.unTxt, asc: true},
+    {t: "Marca", get: f => f.art.marcaAgr, asc: true},
+    {t: "Calibre", get: f => f.art.calTxt, asc: true},
+    {t: medT(med, meses), get: f => f.v, fmt: v => F(v), num: true, tip: U},
+    {t: "% del total", get: f => f.pct, fmt: fPct, num: true},
+    {t: "% acumulado", get: f => f.acum, fmt: fPct, num: true, tip: "acumulado del universo del ABC"},
+    {t: "Clase", get: f => f.cl, fmt: v => badge(v), asc: true},
+    ...ORDEN_MED.filter(k => k !== med).flatMap(k => [
+      {t: k === "fr" && !usaDep(otras[k].ms) ? "Frec. (aprox.)" : MEDIDAS[k].t, get: f => valDe(k, f.a), fmt: v => MEDIDAS[k].f(v), num: true, tip: rangoTxt(otras[k].ms)},
+      {t: "ABC " + (k === "fr" ? "frec." : MEDIDAS[k].t.toLowerCase()), get: f => otras[k].R.map.get(f.a)?.cl ?? null, fmt: v => badge(v), asc: true, tip: rangoTxt(otras[k].ms)}]),
+  ];
+  p.append(tablaPlana("abc|" + med, "Ranking de artículos", `${vis.length} SKUs · ordenado por ${medT(med, meses)}`, cols, filas,
+    {archivo: `ABC ${MEDIDAS[med].t} ${rangoTxt(meses)}`, hoja: "ABC " + MEDIDAS[med].t, alto: 620,
+     nota: "Las columnas de la derecha muestran la clase del mismo artículo en las otras medidas (cada una con su período). Pasá el mouse por el título para ver el período."}));
+  return p;
+}};
+
+// ---------- 2. ABC POR CANCHA (agrupado)
+const AGRUP = {
+  uncal: {t: "UN › Calibre", keys: a => [a.unTxt, a.calTxt]},
+  un: {t: "Unidad de negocio", keys: a => [a.unTxt]},
+  cal: {t: "Calibre", keys: a => [a.calTxt]},
+  unmarca: {t: "UN › Marca", keys: a => [a.unTxt, a.marcaAgr]},
+  seg: {t: "Segmento CZA", keys: a => [a.segCza]},
+};
+const ABIERTOS = new Set();
+PAGINAS.canchas = {t: "ABC por cancha", r() {
+  const p = el("div"), med = ST.medida, meses = periodo(med), ag = AGRUP[ST.agrup] || AGRUP.uncal;
+  p.append(controlesMedida(), controlesPeriodo(med));
+  p.append(el("div", {class: "ctrl", style: "margin-top:-4px"}, el("b", {class: "lb"}, "Agrupar por"),
+    seg(Object.entries(AGRUP).map(([k, v]) => [k, v.t]), ST.agrup, v => { ST.agrup = v; ABIERTOS.clear(); }),
+    el("span", {class: "nota", style: "margin:0"}, "Cada grupo tiene su propio ABC (como si fuera una cancha de picking). Usá los filtros de arriba para armar la cancha exacta.")));
+  if (!meses.length) { p.append(el("div", {class: "card"}, el("h3", {}, "No hay meses para ese período"))); return p; }
+  const {v} = valores(med, meses);
+  const grupos = new Map(); const sinDato = [];
+  D.A.forEach((a, i) => { if (!artOk[i]) return; const x = v[i]; if (Number.isNaN(x)) { sinDato.push(i); return; } if (!(x > 1e-9)) return;
+    const k = ag.keys(a).join(" › "); (grupos.get(k) || grupos.set(k, []).get(k)).push([i, x]); });
+  p.append(...avisosFuente(med, meses, sinDato));
+  const totGen = [...grupos.values()].flat().reduce((s, x) => s + x[1], 0), F = MEDIDAS[med].f, U = medU(med, meses);
+  const res = [...grupos.entries()].map(([k, items]) => ({k, ...rankear(items)})).sort((a, b) => b.tot - a.tot);
+  const card = el("div", {class: "card"});
+  const xl = () => [["Grupo", "#", "Código", "Artículo", medT(med, meses), "% del grupo", "% acumulado", "Clase"],
+    ...res.flatMap(g => g.rows.map(r => [g.k, r.rank, D.A[r.a].cod, D.A[r.a].nombre, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]))];
+  card.append(el("h3", {}, `ABC por ${ag.t}`, el("span", {class: "sub"}, `${medT(med, meses)} · ${rangoTxt(meses)} · ${res.length} grupos`),
+    el("div", {class: "tools"}, el("button", {onclick: () => { const ab = ABIERTOS.size < res.length; ABIERTOS.clear(); if (ab) res.forEach(g => ABIERTOS.add(g.k)); refrescar(); }}, "± abrir todo"),
+      el("button", {onclick: () => bajarExcel(`ABC por ${ag.t} ${MEDIDAS[med].t} ${rangoTxt(meses)}`, [["ABC por grupo", xl()]])}, "Excel"))));
+  const thead = el("thead", {}, el("tr", {}, ...["Grupo / artículo", medT(med, meses), "% del total", "SKUs", "A", "B", "C", "% acum. en el grupo", "Clase"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t))));
+  const tb = el("tbody");
+  for (const g of res) {
+    const n = cl => g.rows.filter(r => r.cl === cl).length, ab = ABIERTOS.has(g.k);
+    tb.append(el("tr", {class: "grp"}, el("td", {onclick: () => { ab ? ABIERTOS.delete(g.k) : ABIERTOS.add(g.k); refrescar(); }}, el("span", {class: "tg"}, ab ? "▾" : "▸"), g.k),
+      el("td", {class: "num"}, F(g.tot)), el("td", {class: "num"}, fPct(totGen ? g.tot / totGen : null)), el("td", {class: "num"}, String(g.rows.length)),
+      el("td", {}, n("A") ? el("span", {class: "cls A"}, String(n("A"))) : ""), el("td", {}, n("B") ? el("span", {class: "cls B"}, String(n("B"))) : ""), el("td", {}, n("C") ? el("span", {class: "cls C"}, String(n("C"))) : ""),
+      el("td", {}), el("td", {})));
+    if (ab) for (const r of g.rows) tb.append(el("tr", {class: "l1"}, el("td", {title: D.A[r.a].label}, `${r.rank}. ${D.A[r.a].label}`), el("td", {class: "num"}, F(r.v)), el("td", {class: "num"}, fPct(r.pct) + " del grupo"),
+      el("td", {}), el("td", {}), el("td", {}), el("td", {}), el("td", {class: "num"}, fPct(r.acum)), el("td", {}, badge(r.cl))));
+  }
+  card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, thead, tb,
+    el("tfoot", {}, el("tr", {class: "total"}, el("td", {}, "Total"), el("td", {class: "num"}, F(totGen) + " " + U), el("td", {class: "num"}, "100%"), el("td", {class: "num"}, String(res.reduce((s, g) => s + g.rows.length, 0))), el("td"), el("td"), el("td"), el("td"), el("td"))))));
+  p.append(card);
+  return p;
+}};
+
+// ---------- 3. DEVOLUCIONES
+const DEV_NIV = {un: {t: "Unidad de negocio", k: a => a.unTxt}, magr: {t: "Marca", k: a => a.marcaAgr}, cal: {t: "Calibre", k: a => a.calTxt}, art: {t: "Artículo", k: a => a.label}};
+PAGINAS.dev = {t: "Devoluciones", r() {
+  const p = el("div");
+  if (!D.mesesDep.length) {
+    p.append(el("div", {class: "card"}, el("h3", {}, "Devoluciones: falta activar la bajada del depósito"),
+      el("div", {class: "nota", style: "font-size:13px;line-height:1.5"},
+        "Las ventas que ya sube el tablero comercial vienen netas (factura menos nota de crédito), así que no se puede separar lo devuelto. ",
+        "Para esta pestaña hace falta la bajada propia del depósito (", el("code", {}, "chess_deposito.py"), "): baja por fecha de entrega lo facturado, lo devuelto (notas de crédito) y la cantidad de entregas por artículo. ",
+        "Cuando esté corriendo, esta pestaña se completa sola y la frecuencia del ABC deja de ser aproximada.")));
+    return p;
+  }
+  const todos = periodo("hl").filter(m => D.dep[m]), meses = todos.length ? todos : D.mesesDep.slice(-3);
+  const niv = DEV_NIV[ST.devNiv] || DEV_NIV.un;
+  p.append(controlesPeriodo("hl"));
+  p.append(el("div", {class: "ctrl", style: "margin-top:-4px"}, el("b", {class: "lb"}, "Ver por"), seg(Object.entries(DEV_NIV).map(([k, v]) => [k, v.t]), ST.devNiv, v => ST.devNiv = v),
+    el("span", {class: "nota", style: "margin:0"}, `Datos por fecha de entrega · ${rangoTxt(meses)}` + (todos.length < periodo("hl").length ? " (solo los meses que ya tiene la bajada del depósito)" : ""))));
+  const g = new Map(); let T = {hf: 0, bf: 0, ne: 0, hd: 0, bd: 0, nd: 0};
+  for (const m of meses) for (const [a, x] of D.dep[m].m) {
+    if (!artOk[a]) continue;
+    const k = niv.k(D.A[a]); const o = g.get(k) || {k, hf: 0, bf: 0, ne: 0, hd: 0, bd: 0, nd: 0};
+    for (const c of ["hf", "bf", "ne", "hd", "bd", "nd"]) { o[c] += x[c]; T[c] += x[c]; }
+    g.set(k, o);
+  }
+  p.append(el("div", {class: "tiles"},
+    tile("HL facturados", fHL(T.hf), `${fInt(T.bf)} bultos · ${fInt(T.ne)} entregas`),
+    tile("HL devueltos", fHL(T.hd), `${fInt(T.bd)} bultos`),
+    tile("% devuelto (HL)", fPct(T.hf ? T.hd / T.hf : null), "HL devueltos ÷ HL facturados"),
+    tile("Entregas con devolución", fInt(T.nd), fPct(T.ne ? T.nd / T.ne : null) + " de las entregas")));
+  const filas = [...g.values()].filter(o => o.hf || o.hd).map(o => ({...o, _txt: o.k, pct: o.hf ? o.hd / o.hf : null, pctE: o.ne ? o.nd / o.ne : null}));
+  const cols = [
+    {t: niv.t, get: f => f.k, asc: true},
+    {t: "HL facturados", get: f => f.hf, fmt: fHL, num: true},
+    {t: "HL devueltos", get: f => f.hd, fmt: fHL, num: true},
+    {t: "% devuelto", get: f => f.pct, fmt: fPct, num: true, cls: v => v >= 0.03 ? "pct-low" : v >= 0.015 ? "pct-mid" : ""},
+    {t: "Bultos facturados", get: f => f.bf, fmt: fInt, num: true},
+    {t: "Bultos devueltos", get: f => f.bd, fmt: fInt, num: true},
+    {t: "Entregas", get: f => f.ne, fmt: fInt, num: true},
+    {t: "Entregas con devolución", get: f => f.nd, fmt: fInt, num: true},
+    {t: "% entregas con dev.", get: f => f.pctE, fmt: fPct, num: true},
+  ];
+  p.append(tablaPlana("dev|" + ST.devNiv, "Devoluciones", rangoTxt(meses), cols, filas, {orden: 2, asc: false, archivo: `Devoluciones por ${niv.t} ${rangoTxt(meses)}`, alto: 620,
+    total: fs => ["Total", fHL(fs.reduce((s, f) => s + f.hf, 0)), fHL(fs.reduce((s, f) => s + f.hd, 0)), fPct(fs.reduce((s, f) => s + f.hf, 0) ? fs.reduce((s, f) => s + f.hd, 0) / fs.reduce((s, f) => s + f.hf, 0) : null),
+      fInt(fs.reduce((s, f) => s + f.bf, 0)), fInt(fs.reduce((s, f) => s + f.bd, 0)), fInt(fs.reduce((s, f) => s + f.ne, 0)), fInt(fs.reduce((s, f) => s + f.nd, 0)), ""],
+    nota: "Devuelto = notas de crédito con mercadería (rechazos y devoluciones). Colores: rojo desde 3% devuelto, amarillo desde 1,5%."}));
+  // evolución mensual del % devuelto
+  const ult = D.mesesDep.slice(-12), ev = new Map();
+  for (const m of ult) for (const [a, x] of D.dep[m].m) { if (!artOk[a]) continue; const k = niv.k(D.A[a]); const o = ev.get(k) || {k, _txt: k, f: {}, d: {}}; o.f[m] = (o.f[m] || 0) + x.hf; o.d[m] = (o.d[m] || 0) + x.hd; ev.set(k, o); }
+  const colsE = [{t: niv.t, get: f => f.k, asc: true}, ...ult.map(m => ({t: mesTxt(m), get: f => f.f[m] ? (f.d[m] || 0) / f.f[m] : null, fmt: fPct, num: true, cls: v => v >= 0.03 ? "pct-low" : v >= 0.015 ? "pct-mid" : ""}))];
+  p.append(tablaPlana("deve|" + ST.devNiv, "% devuelto por mes", "HL devueltos ÷ HL facturados", colsE, [...ev.values()], {estilo: "margin-top:14px", archivo: `Devoluciones por mes por ${niv.t}`, alto: 420}));
+  return p;
+}};
+
+// ---------- 4. CIERRES ABC (evidencia para el DPO)
+const CIERRES = {lista: null, cargando: null, error: ""};
+async function cargarCierres() {
+  if (CIERRES.cargando) return CIERRES.cargando;
+  CIERRES.cargando = (async () => {
+    try {
+      if (LOCAL()) { CIERRES.lista = CIERRES.lista || []; return; }
+      const {fs, db} = FB;
+      const snap = await fs.getDocs(fs.collection(db, COL_CIERRES));
+      CIERRES.lista = snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => b.id.localeCompare(a.id));
+    } catch (e) { CIERRES.error = e.message || String(e); CIERRES.lista = []; }
+  })();
+  return CIERRES.cargando;
+}
+// arma las hojas del Excel del cierre: ABC de TODO el depósito (sin filtros) en las 4 medidas, cada una con su período recomendado
+function armarCierre(mes) {
+  const cerr = D.meses.filter(m => m < mes);
+  const med = {}, ab = {};
+  for (const k of ORDEN_MED) { const ms = cerr.slice(-MEDIDAS[k].meses); med[k] = ms; ab[k] = calcABC(k, ms, null); }
+  const ahora = new Date().toISOString();
+  const resumen = [["CIERRE ABC — DEPÓSITO LOGÍSTICA TOTAL SRL"], [], ["ABC vigente para", mesTxtLargo(mes)], ["Cerrado el", fLocal(ahora)],
+    ["Cerrado por", FB?.a?.currentUser?.email || "(modo archivo)"], ["Cortes", `A hasta ${nf0.format(D.aj.cortes.A * 100)}% · B hasta ${nf0.format(D.aj.cortes.B * 100)}% · C hasta 100%`],
+    ["Criterio", "Artículos ordenados de mayor a menor; un artículo es A mientras el acumulado de los anteriores esté por debajo del corte A, B mientras esté por debajo del corte B, el resto C."],
+    ["Fuente", usaDep(med.hl) ? "Bajada del depósito (API Chess): por fecha de entrega, facturado menos devuelto." : "Ventas de la API de Chess (las del tablero comercial): venta neta (facturas menos notas de crédito), por mes."],
+    [], ["Medida", "Uso", "Período", "SKUs", "SKUs A", "SKUs B", "SKUs C", "Total"]];
+  for (const k of ORDEN_MED) { const R = ab[k], c = cl => R.rows.filter(r => r.cl === cl).length;
+    resumen.push([k === "fr" && !usaDep(med[k]) ? "Frecuencia (aprox.: clientes con compra por mes)" : MEDIDAS[k].t, MEDIDAS[k].uso, rangoTxt(med[k]), R.rows.length, c("A"), c("B"), c("C"), Math.round(R.tot * 100) / 100]); }
+  const hojaMed = k => [["#", "Código", "Artículo", "Unidad de negocio", "Segmento CZA", "Marca", "Marca (detalle)", "Calibre", `${MEDIDAS[k].t} (${rangoTxt(med[k])})`, "% del total", "% acumulado", "Clase"],
+    ...ab[k].rows.map(r => { const a = D.A[r.a]; return [r.rank, a.cod, a.nombre, a.unTxt, a.segCza, a.marcaAgr, a.marcaTxt, a.calTxt, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]; })];
+  const todos = new Set(ORDEN_MED.flatMap(k => ab[k].rows.map(r => r.a)));
+  const comp = [["Código", "Artículo", "Unidad de negocio", "Marca", "Calibre", "HL x bulto", "Bultos x pallet", "Clase HL", "Clase bultos", "Clase pallets", "Clase frecuencia"],
+    ...[...todos].sort((x, y) => (ab.hl.map.get(x)?.rank ?? 1e9) - (ab.hl.map.get(y)?.rank ?? 1e9)).map(a => { const A = D.A[a];
+      return [A.cod, A.nombre, A.unTxt, A.marcaAgr, A.calTxt, A.hlB || "", A.bxp || "", ...ORDEN_MED.map(k => ab[k].map.get(a)?.cl || "")]; })];
+  // por cancha (UN › calibre), en bultos
+  const grupos = new Map(), vb = valores("bu", med.bu).v;
+  D.A.forEach((a, i) => { const x = vb[i]; if (x > 1e-9) { const k = a.unTxt + " › " + a.calTxt; (grupos.get(k) || grupos.set(k, []).get(k)).push([i, x]); } });
+  const canchas = [["UN › Calibre", "#", "Código", "Artículo", `Bultos (${rangoTxt(med.bu)})`, "% del grupo", "% acumulado", "Clase en el grupo"],
+    ...[...grupos.entries()].map(([k, it]) => ({k, ...rankear(it)})).sort((p, q) => q.tot - p.tot).flatMap(g => g.rows.map(r => [g.k, r.rank, D.A[r.a].cod, D.A[r.a].nombre, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]))];
+  const hojas = [["Resumen", resumen], ["ABC HL", hojaMed("hl")], ["ABC Bultos", hojaMed("bu")], ["ABC Pallets", hojaMed("pa")], ["ABC Frecuencia", hojaMed("fr")], ["Comparativo", comp], ["Por UN y calibre (bultos)", canchas]];
+  const info = {mes, fecha: ahora, por: FB?.a?.currentUser?.email || "", cortes: {...D.aj.cortes}, periodos: Object.fromEntries(ORDEN_MED.map(k => [k, med[k]])),
+                skus: Object.fromEntries(ORDEN_MED.map(k => [k, ["A", "B", "C"].map(cl => ab[k].rows.filter(r => r.cl === cl).length)])), fuente: usaDep(med.hl) ? "deposito" : "ventas"};
+  return {info, hojas};
+}
+const nombreCierre = mes => `ABC deposito ${mesTxtLargo(mes)}`;
+async function cerrarABC(mes) {
+  const {info, hojas} = armarCierre(mes);
+  if (!LOCAL()) {
+    const {fs, db} = FB;
+    await fs.setDoc(fs.doc(db, COL_CIERRES, mes), {...info, data: await aB64(hojas)});
+  }
+  const i = (CIERRES.lista || []).findIndex(c => c.id === mes); const reg = {id: mes, ...info, _hojas: hojas};
+  if (i >= 0) CIERRES.lista[i] = reg; else (CIERRES.lista = CIERRES.lista || []).unshift(reg);
+  CIERRES.lista.sort((a, b) => b.id.localeCompare(a.id));
+  await bajarExcel(nombreCierre(mes), hojas);
+}
+PAGINAS.cierres = {t: "Cierres ABC", sinFiltros: true, r() {
+  const p = el("div"), pg = this;
+  if (CIERRES.lista === null) { cargarCierres().then(() => { if (ST.pag === "cierres") refrescar(); }); p.append(el("div", {class: "card"}, el("h3", {}, "Cargando cierres…"))); return p; }
+  const mes = D.mesActual, ya = CIERRES.lista.find(c => c.id === mes), cerr = D.meses.filter(m => m < mes);
+  const card = el("div", {class: "card", style: "margin-bottom:14px"});
+  card.append(el("h3", {}, `ABC de ${mesTxtLargo(mes)}`, el("span", {class: "sub"}, "evidencia para R1.1.3 (ABC mensual de picking y trimestral de estibas)")));
+  card.append(el("div", {class: "nota", style: "font-size:13px;line-height:1.5"},
+    "Toma todo el depósito (sin filtros) y arma un Excel con el ABC por HL, bultos, pallets y frecuencia, el comparativo por artículo y el ABC por UN y calibre. ",
+    `Períodos: HL, bultos y frecuencia con ${rangoTxt(cerr.slice(-3))}; pallets con ${rangoTxt(cerr.slice(-6))}. Queda guardado acá con la fecha y quién lo cerró, para volver a bajarlo cuando haga falta.`));
+  if (D.esAdmin) {
+    const b = el("button", {class: "btn prim"}, ya ? `Volver a cerrar el ABC de ${mesTxtLargo(mes)}` : `Cerrar ABC de ${mesTxtLargo(mes)} y descargar`);
+    b.onclick = async () => {
+      if (ya && !b.dataset.ok) { b.dataset.ok = 1; b.textContent = "Ya estaba cerrado: tocá de nuevo para reemplazarlo"; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = `Volver a cerrar el ABC de ${mesTxtLargo(mes)}`; } }, 5000); return; }
+      b.disabled = true; b.textContent = "Cerrando…";
+      try { await cerrarABC(mes); mostrarAviso(`ABC de ${mesTxtLargo(mes)} cerrado y descargado. Subilo al Drive y pegá el link en el seguimiento DPO.`, "ok"); }
+      catch (e) { mostrarAviso("No se pudo cerrar: " + e.message, "err"); }
+      refrescar();
+    };
+    card.append(b);
+    if (LOCAL()) card.append(el("div", {class: "nota"}, "Modo archivo: se descarga pero no se guarda."));
+  } else card.append(el("div", {class: "nota"}, "Solo un administrador puede cerrar el ABC. Los cierres anteriores se pueden descargar abajo."));
+  p.append(card);
+  if (CIERRES.error) p.append(el("div", {class: "aviso-box amar"}, "No pude leer los cierres guardados: " + CIERRES.error));
+  const lista = CIERRES.lista;
+  const tabla = el("div", {class: "card"}, el("h3", {}, "Cierres guardados", el("span", {class: "sub"}, `${lista.length}`)));
+  if (!lista.length) tabla.append(el("div", {class: "nota"}, "Todavía no hay ningún cierre."));
+  else tabla.append(el("div", {class: "tw"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, ...["ABC de", "Cerrado", "Por", "Cortes", "Períodos", "SKUs A / B / C (HL)", ""].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+    el("tbody", {}, ...lista.map(c => el("tr", {}, el("td", {}, el("b", {}, mesTxtLargo(c.id))), el("td", {}, fLocal(c.fecha)),
+      el("td", {}, (c.por || "").split("@")[0]), el("td", {}, c.cortes ? `${nf0.format(c.cortes.A * 100)}% / ${nf0.format(c.cortes.B * 100)}%` : ""),
+      el("td", {style: "font-size:11.5px"}, c.periodos ? `HL/bultos/frec.: ${rangoTxt(c.periodos.hl || [])} · pallets: ${rangoTxt(c.periodos.pa || [])}` : ""),
+      el("td", {}, (c.skus?.hl || []).join(" / ")),
+      el("td", {}, el("button", {class: "btn", onclick: async () => {
+        try { let h = c._hojas; if (!h) { h = await desdeB64(c.data); c._hojas = h; } await bajarExcel(nombreCierre(c.id), h); }
+        catch (e) { mostrarAviso("No pude armar el Excel: " + e.message, "err"); } }}, "Descargar Excel"))))))));
+  p.append(tabla);
+  return p;
+}};
+
+// ---------- 5. AJUSTES (solo administradores)
+const LOCAL = () => !FB;
+async function guardarCfg(nombre, datos, aviso) {
+  if (LOCAL()) { mostrarAviso("Modo archivo: el cambio se ve ahora pero NO se guarda.", "warn"); return true; }
+  try {
+    await FB.fs.setDoc(FB.fs.doc(FB.db, COL_CFG, nombre), {...datos, actualizado: new Date().toISOString(), por: FB.a.currentUser?.email || ""});
+    mostrarAviso(aviso || "Guardado.", "ok"); return true;
+  } catch (e) { mostrarAviso("No se pudo guardar: " + e.message, "err"); return false; }
+}
+const numIn = (val, ph = "") => el("input", {class: "inp", type: "text", inputmode: "decimal", style: "width:90px;min-width:0;text-align:right", value: val ? String(val).replace(".", ",") : "", placeholder: ph});
+const parseNum = t => { t = String(t ?? "").trim().replace(/\s/g, ""); if (!t) return 0; if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); return parseFloat(t) || 0; };
+PAGINAS.ajustes = {t: "⚙ Ajustes", soloAdmin: true, sinFiltros: true, r() {
+  const p = el("div");
+  if (LOCAL()) p.append(el("div", {class: "aviso-box amar"}, "Modo archivo: podés probar cambios, pero se guardan solo cuando entrás con tu usuario."));
+  // --- cortes
+  const iA = numIn(nf1.format(D.aj.cortes.A * 100)), iB = numIn(nf1.format(D.aj.cortes.B * 100));
+  p.append(el("div", {class: "card", style: "margin-bottom:14px"}, el("h3", {}, "Cortes de la curva ABC", el("span", {class: "sub"}, "% acumulado del volumen")),
+    el("div", {class: "ctrl", style: "margin:8px 0"}, el("label", {class: "selmes"}, "A hasta", iA, "%"), el("label", {class: "selmes"}, "B hasta", iB, "%"), el("span", {class: "nota", style: "margin:0"}, "C: el resto, hasta 100%."),
+      el("button", {class: "btn prim", style: "margin-top:0", onclick: async () => {
+        const A = parseNum(iA.value) / 100, B = parseNum(iB.value) / 100;
+        if (!(A > 0 && A < B && B < 1)) return mostrarAviso("Revisá los cortes: tiene que ser 0 < A < B < 100.", "warn");
+        const nuevo = {cortes: {A, B}, hlb: D.aj.hlb, bxp: D.aj.bxp};
+        if (await guardarCfg("ajustes", nuevo, "Cortes guardados. Ya se aplican en todo el tablero.")) { aplicarAjustes(nuevo); refrescar(); } }}, "Guardar cortes")),
+    el("div", {class: "nota"}, `Hoy: A ${nf1.format(D.aj.cortes.A * 100)}% · B ${nf1.format(D.aj.cortes.B * 100)}% · C 100%` + (D.aj.actualizado ? ` · último cambio ${fLocal(D.aj.actualizado)} ${D.aj.por ? "por " + D.aj.por.split("@")[0] : ""}` : ""))));
+  // --- conversiones
+  const ult = D.meses.slice(-12), hl12 = new Float64Array(D.A.length);
+  for (const m of ult) for (const [a, h] of D.V[m].hl) hl12[a] += h;
+  const filas = D.A.map((a, i) => ({a, i, hl: hl12[i]})).filter(f => Math.abs(f.hl) > 0.01 || f.a.hlbAj || f.a.bxpAj)
+    .map(f => ({...f, falta: !(f.a.hlB > 0) || !(f.a.bxp > 0), ih: numIn(D.aj.hlb[f.a.cod], f.a.hlBChess ? String(f.a.hlBChess).replace(".", ",") : "falta"), ip: numIn(D.aj.bxp[f.a.cod], f.a.bxpChess ? String(f.a.bxpChess) : "falta")}))
+    .sort((x, y) => y.hl - x.hl);
+  const conv = el("div", {class: "card", style: "margin-bottom:14px"});
+  const nFalta = filas.filter(f => f.falta).length, nAj = filas.filter(f => f.a.hlbAj || f.a.bxpAj).length;
+  conv.append(el("h3", {}, "Conversiones HL → bultos → pallets", el("span", {class: "sub"}, `${filas.length} artículos con venta en los últimos 12 meses`)),
+    el("div", {class: "nota"}, "Por defecto se usa lo que trae Chess (HL por bulto y bultos por pallet del maestro de artículos). Si algún artículo está mal o falta, escribí el valor en “a usar”: tiene prioridad sobre Chess. Vacío = el de Chess."),
+    el("div", {class: "ctrl", style: "margin:6px 0"}, seg([["problemas", `Faltantes y ajustados (${nFalta + nAj})`], ["todos", "Todos"]], ST.ajSolo, v => ST.ajSolo = v)));
+  const busc = el("input", {class: "buscar-t", type: "search", placeholder: "Buscar artículo…"}), tw = el("div");
+  const pintar = () => { const q = norm(busc.value); const vis = filas.filter(f => (ST.ajSolo === "todos" || f.falta || f.a.hlbAj || f.a.bxpAj) && (!q || norm(f.a.label).includes(q)));
+    tw.innerHTML = ""; tw.append(el("div", {class: "tw", style: "max-height:460px"}, el("table", {class: "tt"},
+      el("thead", {}, el("tr", {}, ...["Artículo", "UN", "HL (12 meses)", "HL x bulto Chess", "HL x bulto a usar", "Bultos x pallet Chess", "Bultos x pallet a usar", ""].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+      el("tbody", {}, ...vis.slice(0, 600).map(f => el("tr", {}, el("td", {}, f.a.label), el("td", {}, f.a.unTxt), el("td", {class: "num"}, fHL(f.hl)),
+        el("td", {class: "num"}, f.a.hlBChess ? String(f.a.hlBChess).replace(".", ",") : el("span", {class: "down"}, "falta")), el("td", {}, f.ih),
+        el("td", {class: "num"}, f.a.bxpChess ? String(f.a.bxpChess) : el("span", {class: "down"}, "falta")), el("td", {}, f.ip),
+        el("td", {}, f.falta ? el("span", {class: "badge rojo"}, "falta") : (f.a.hlbAj || f.a.bxpAj) ? el("span", {class: "pill"}, "ajustado") : "")))))));
+    if (!vis.length) tw.append(el("div", {class: "nota"}, ST.ajSolo === "todos" ? "Sin resultados." : "No hay artículos con faltantes ni ajustes. ✔")); };
+  busc.oninput = pintar; pintar();
+  conv.append(busc, tw, el("button", {class: "btn prim", onclick: async () => {
+    const hlb = {...D.aj.hlb}, bxp = {...D.aj.bxp};
+    for (const f of filas) { const h = parseNum(f.ih.value), b = parseNum(f.ip.value); if (h > 0) hlb[f.a.cod] = h; else delete hlb[f.a.cod]; if (b > 0) bxp[f.a.cod] = b; else delete bxp[f.a.cod]; }
+    const nuevo = {cortes: D.aj.cortes, hlb, bxp};
+    if (await guardarCfg("ajustes", nuevo, "Conversiones guardadas.")) { aplicarAjustes(nuevo); refrescar(); } }}, "Guardar conversiones"));
+  p.append(conv);
+  p.append(editorUsuarios());
+  return p;
+}};
+function editorUsuarios() {
+  const card = el("div", {class: "card"}, el("h3", {}, "Usuarios", el("span", {class: "sub"}, "quién entra a este tablero (con su cuenta de Google)")));
+  const U = D.usuarios || {admins: [], lectores: []}, yo = (FB?.a?.currentUser?.email || SUPERADMIN).toLowerCase();
+  const filas = [];
+  const agregar = (email, rol) => {
+    const r = {email, rol: el("select", {class: "inp"}, el("option", {value: "lector"}, "lector"), el("option", {value: "admin"}, "admin")), borrar: false};
+    r.rol.value = rol; if (email === SUPERADMIN) r.rol.disabled = true;
+    r.btn = el("button", {class: "btn", onclick: () => { if (email === SUPERADMIN || email === yo) return mostrarAviso("A ese usuario no lo podés sacar.", "warn"); r.borrar = !r.borrar; pintar(); }}, "Quitar");
+    filas.push(r);
+  };
+  [...new Set([SUPERADMIN, ...(U.admins || []), ...(U.lectores || [])])].sort().forEach(e => agregar(e, e === SUPERADMIN || (U.admins || []).includes(e) ? "admin" : "lector"));
+  const tw = el("div");
+  const pintar = () => { tw.innerHTML = ""; tw.append(el("div", {class: "tw", style: "max-height:360px"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Mail"), el("th", {}, "Rol"), el("th", {}))),
+    el("tbody", {}, ...filas.map(r => { r.btn.textContent = r.borrar ? "Deshacer" : "Quitar"; return el("tr", {class: r.borrar ? "tachado" : ""}, el("td", {}, r.email), el("td", {}, r.rol), el("td", {}, r.email === SUPERADMIN ? el("span", {class: "nota"}, "dueño") : r.btn)); }))))); };
+  const nuevo = el("input", {class: "inp", placeholder: "mail de Google nuevo", style: "width:260px"});
+  card.append(el("div", {class: "nota"}, "Admin: ve ⚙ Ajustes, cambia cortes y conversiones y cierra el ABC. Lector: solo mira y descarga. Entran con “Entrar con Google” usando ese mail."), tw,
+    el("div", {style: "display:flex;gap:6px;margin-top:8px"}, nuevo,
+      el("button", {class: "btn", onclick: () => { const e = nuevo.value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return mostrarAviso("Escribí un mail válido.", "warn"); if (filas.some(f => f.email === e)) return; agregar(e, "lector"); nuevo.value = ""; pintar(); }}, "Agregar"),
+      el("button", {class: "btn prim", style: "margin:0 0 0 auto", onclick: async () => {
+        const v = filas.filter(f => !f.borrar);
+        const datos = {admins: v.filter(f => f.email === SUPERADMIN || f.rol.value === "admin").map(f => f.email), lectores: v.filter(f => f.email !== SUPERADMIN && f.rol.value === "lector").map(f => f.email)};
+        if (await guardarCfg("usuarios", datos, "Usuarios guardados.")) { D.usuarios = datos; refrescar(); } }}, "Guardar usuarios")));
+  pintar();
+  return card;
+}
+
+// ============================================================================ navegación
+const ORDEN_PAG = ["abc", "canchas", "dev", "cierres", "ajustes"];
+function dibujarTabs() {
+  const n = $("#tabs"); n.innerHTML = "";
+  for (const k of ORDEN_PAG) { const pg = PAGINAS[k]; if (pg.soloAdmin && !D.esAdmin) continue;
+    n.append(el("button", {class: k === ST.pag ? "on" : "", onclick: () => { ST.pag = k; guardarEstado(); refrescar(); }}, pg.t)); }
+}
+function refrescar() {
+  if (!PAGINAS[ST.pag] || (PAGINAS[ST.pag].soloAdmin && !D.esAdmin)) ST.pag = "abc";
+  dibujarTabs(); dibujarFiltros();
+  $("#filtros").classList.toggle("hidden", !!PAGINAS[ST.pag].sinFiltros);
+  const main = $("#main"); main.innerHTML = "";
+  const t0 = performance.now();
+  try { main.append(PAGINAS[ST.pag].r()); }
+  catch (e) { console.error(e); main.append(el("div", {class: "card"}, el("h3", {}, "Algo falló al armar esta página"), el("div", {class: "nota"}, String(e.message || e)))); }
+  console.log(`página ${ST.pag}: ${Math.round(performance.now() - t0)} ms`);
+}
+function iniciar(docs, extra) {
+  armarModelo(docs, extra);
+  D.esAdmin = !!extra.esAdmin; D.usuarios = extra.usuarios || null; D.metaFB = extra.meta || null;
+  calcMovidos(); aplicarFiltros();
+  const dsem = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(D.hoy + "T12:00:00").getDay()];
+  const act = (D.metaFB?.actualizado || D.generado || "").slice(11, 16);
+  $("#estado").innerHTML = `Ventas hasta el <b>${dsem} ${D.hoy.split("-").reverse().join("/")}</b>${act ? ` · actualizado ${act} hs` : ""}${D.mesesDep.length ? " · con bajada del depósito" : ""}${LOCAL() ? " · archivo local" : ""}`;
+  ["#pantallaLogin", "#cargando"].forEach(s => $(s).classList.add("hidden"));
+  $("#app").classList.remove("hidden");
+  refrescar();
+}
+
+// ============================================================================ carga
+let FB = null;
+async function conFirebase() {
+  const v = "10.12.2";
+  const [{initializeApp}, auth, fs] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${v}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${v}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${v}/firebase-firestore.js`)]);
+  const app = initializeApp(FIREBASE_CONFIG, "deposito");
+  FB = {auth, fs, a: auth.getAuth(app), db: fs.getFirestore(app)};
+  return FB;
+}
+async function cargarDesdeFirebase() {
+  $("#cargando").classList.remove("hidden"); $("#cargando").textContent = "Buscando datos…";
+  const {fs, db} = FB;
+  const meta = (await fs.getDoc(fs.doc(db, COL_DATOS, "meta"))).data();
+  if (!meta) throw new Error("Todavía no hay datos de ventas subidos.");
+  const mesCorte = String(meta.corte || new Date().toISOString()).slice(0, 7), desde = sumarMes(mesCorte, -(MESES_HIST - 1));
+  const nombres = Object.keys(meta.docs).filter(n => n === "base" || (n.startsWith("mes_") && n.slice(4) >= desde));
+  const docs = {}; let i = 0;
+  await Promise.all(nombres.map(async nombre => {
+    const ver = meta.docs[nombre], cache = await idb.get(nombre);
+    if (cache && cache.version === ver) docs[nombre] = cache.data;
+    else {
+      const snap = await fs.getDocs(fs.collection(db, COL_DATOS, nombre, "partes"));
+      const data = await desdeB64(snap.docs.map(d => [+d.id, d.data().data]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join(""));
+      docs[nombre] = data; await idb.set(nombre, {version: ver, data});
+    }
+    $("#cargando").textContent = `Cargando datos… ${++i}/${nombres.length}`;
+  }));
+  const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
+  const [mapeos, usuarios, ajustes, metaDep] = await Promise.all([get("tablero_config", "mapeos"), get(COL_CFG, "usuarios"), get(COL_CFG, "ajustes"), get(COL_DEP, "meta")]);
+  let dep = [];
+  if (metaDep?.meses) dep = (await Promise.all(Object.keys(metaDep.meses).filter(m => m >= desde).map(m => get(COL_DEP, "m_" + m)))).filter(Boolean);
+  const yo = (FB.a.currentUser?.email || "").toLowerCase();
+  iniciar(docs, {mapeos, usuarios, ajustes, dep, meta, esAdmin: yo === SUPERADMIN || (usuarios?.admins || []).includes(yo)});
+}
+async function leerArchivo(url) {      // ?archivo=URL : datos de prueba (docs + mapeos + ajustes + dep)
+  $("#cargando").classList.remove("hidden");
+  const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const j = JSON.parse(buf[0] === 0x1f && buf[1] === 0x8b ? await gunzipBytes(buf) : new TextDecoder().decode(buf));
+  iniciar(j.docs, {mapeos: j.mapeos, ajustes: j.ajustes, dep: j.dep, usuarios: j.usuarios, esAdmin: true});
+}
+async function arrancar() {
+  const url = new URLSearchParams(location.search).get("archivo");
+  if (url) return leerArchivo(url).catch(e => { $("#cargando").textContent = "No pude leer el archivo: " + e.message; });
+  try { await conFirebase(); }
+  catch (e) { $("#cargando").classList.remove("hidden"); $("#cargando").textContent = "No se pudo conectar con Firebase. Revisá la conexión a internet y recargá la página."; return; }
+  FB.auth.onAuthStateChanged(FB.a, async u => {
+    if (!u) { $("#app").classList.add("hidden"); $("#cargando").classList.add("hidden"); $("#pantallaLogin").classList.remove("hidden"); $("#btnSalir").classList.add("hidden"); $("#btnRecargar").classList.add("hidden"); return; }
+    $("#pantallaLogin").classList.add("hidden"); $("#btnSalir").classList.remove("hidden"); $("#btnRecargar").classList.remove("hidden");
+    try { await cargarDesdeFirebase(); }
+    catch (e) {
+      const sinPermiso = /permission|insufficient/i.test((e.message || "") + (e.code || ""));
+      $("#cargando").classList.remove("hidden");
+      $("#cargando").innerHTML = sinPermiso ? `Tu usuario (<b>${u.email}</b>) todavía no está habilitado en el tablero del depósito. Pedile acceso a Ivo.<br><br><button class="btn" id="btnOtro">Entrar con otra cuenta</button>` : "Error: " + e.message;
+      $("#btnOtro")?.addEventListener("click", () => FB.auth.signOut(FB.a));
+    }
+  });
+}
+$("#btnGoogle").addEventListener("click", async () => {
+  $("#errLogin").textContent = "";
+  try { await FB.auth.signInWithPopup(FB.a, new FB.auth.GoogleAuthProvider()); }
+  catch (e) { if (!/popup-closed|cancelled/.test(e.code || "")) $("#errLogin").textContent = "No se pudo entrar con Google: " + (e.code || e.message); }
+});
+$("#btnSalir").addEventListener("click", () => FB.auth.signOut(FB.a));
+$("#btnRecargar").addEventListener("click", () => { D.cache?.clear(); CIERRES.lista = null; CIERRES.cargando = null; cargarDesdeFirebase().catch(e => alert(e.message)); });
+arrancar();
+
+</script>
+</body>
+</html>
