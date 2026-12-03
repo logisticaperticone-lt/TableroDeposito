@@ -938,6 +938,16 @@ function tablaSimple(cab, filas, alto = 360) {
     el("thead", {}, el("tr", {}, ...cab.map((h, j) => el("th", {style: j ? "" : "text-align:left"}, h)))),
     el("tbody", {}, ...filas.map(f => el("tr", {}, ...f.map((c, j) => el("td", {style: j ? "" : "text-align:left"}, c)))))));
 }
+// HL por bulto que sale de la descripción: "4X6 473CC" = 24 x 0,473 L; "X8 2250" = 8 x 2,25 L; "X2 6,4L" = 2 x 6,4 L
+function hlDesc(desc) {
+  const d = norm(desc).replace(/(\d),(\d)/g, "$1.$2"); let m, lit = null, u = null;
+  if ((m = d.match(/(\d{1,2}\.\d{3}|\d+(?:\.\d+)?)\s*(CC|ML)\b/))) lit = +(/^\d{1,2}\.\d{3}$/.test(m[1]) ? m[1].replace(".", "") : m[1]) / 1000;   // "2.000CC" = 2000 cc
+  else if ((m = d.match(/(\d+(?:\.\d+)?)\s*(L|LT|LTS|LTRS|LITROS?)\b/))) lit = +m[1];
+  if ((m = d.match(/\b(\d{1,2})\s*X\s*(\d{1,2})\b/))) u = +m[1] * +m[2];
+  else if ((m = d.match(/\bX\s*(\d{1,3})\b/))) u = +m[1];
+  if (lit == null && (m = d.match(/\bX\s*\d{1,3}\s+(\d{3,4})\b/))) lit = +m[1] / 1000;
+  return u && lit && lit < 30 ? Math.round(u * lit / 100 * 1e5) / 1e5 : null;
+}
 const cercano = (x, y) => Math.abs(x - y) <= Math.max(1e-4, Math.abs(y) * 0.001);
 async function leerBaseSku(file) {
   const X = await libXLSX();
@@ -961,17 +971,22 @@ async function leerBaseSku(file) {
   throw new Error("no encontré una hoja con las columnas Código, HL x bulto y Bultos x Pallet");
 }
 function compararBaseSku(base, hl12) {
-  const res = {iguales: 0, cambios: [], conflictos: [], noEnChess: 0, sinBase: [], difHL: []};
+  const res = {iguales: 0, cambios: [], conflictos: [], noEnChess: 0, sinBase: [], difHL: [], corregidos: 0};
   const valor = (lst, k) => { const vs = [...new Set(lst.map(x => x[k]).filter(v => v > 0).map(v => Math.round(v * 1e6) / 1e6))]; return vs.length === 1 ? {v: vs[0]} : vs.length > 1 ? {conflicto: vs} : {v: 0}; };
   for (const [cod, lst] of base.porCod) {
     const i = D.artIdx.get(cod); if (i === undefined) { res.noEnChess++; continue; }
     const a = D.A[i], h = valor(lst, "hlb"), p = valor(lst, "bxp");
     if (h.conflicto || p.conflicto) { res.conflictos.push({a, h: h.conflicto, p: p.conflicto, hl: hl12[i]}); continue; }
+    const est = hlDesc(a.nombre);
+    if (!(a.hlBChess > 0) && h.v > 0 && est && Math.abs(h.v / est - 1) > 0.03) { h.v = est; h.desc = true; res.corregidos++; }   // la base no cierra con la descripción
+    if (!(a.hlBChess > 0) && !(h.v > 0) && est) { h.v = est; h.desc = true; }
     const difH = h.v > 0 && !(a.hlBChess > 0), difP = p.v > 0 && !cercano(p.v, a.bxpChess);
-    if (h.v > 0 && a.hlBChess > 0 && !cercano(h.v, a.hlBChess)) res.difHL.push({a, base: h.v, hl: hl12[i]});
-    if (difH || difP) res.cambios.push({a, hlb: difH ? h.v : 0, bxp: difP ? p.v : 0, hl: hl12[i]}); else res.iguales++;
+    if (h.v > 0 && a.hlBChess > 0 && !cercano(h.v, a.hlBChess)) res.difHL.push({a, base: h.v, est, hl: hl12[i]});
+    if (difH || difP) res.cambios.push({a, hlb: difH ? h.v : 0, desc: difH && h.desc, bxp: difP ? p.v : 0, hl: hl12[i]}); else res.iguales++;
   }
-  D.A.forEach((a, i) => { if (Math.abs(hl12[i]) > 0.01 && !base.porCod.has(a.cod)) res.sinBase.push({a, hl: hl12[i]}); });
+  D.A.forEach((a, i) => { if (Math.abs(hl12[i]) > 0.01 && !base.porCod.has(a.cod)) {
+    const est = !(a.hlBChess > 0) ? hlDesc(a.nombre) : null;
+    if (est) res.cambios.push({a, hlb: est, desc: true, bxp: 0, hl: hl12[i]}); else res.sinBase.push({a, hl: hl12[i]}); } });
   for (const k of ["cambios", "conflictos", "sinBase", "difHL"]) res[k].sort((x, y) => y.hl - x.hl);
   return res;
 }
@@ -999,10 +1014,10 @@ function editorBaseSku(hl12) {
     tile("HL x bulto distinto a Chess", nf0.format(r.difHL.length), "se mantiene Chess: revisar", r.difHL.length ? "tB" : ""),
     tile("Repetidos con valores distintos", nf0.format(r.conflictos.length), "no se aplican: revisar en la base", r.conflictos.length ? "tB" : ""),
     tile("Con venta y sin fila en la base", nf0.format(r.sinBase.length), "siguen con lo de Chess")));
-  if (r.cambios.length) card.append(el("b", {}, "Cambios que se van a aplicar"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto Chess", "HL x bulto base", "Bultos x pallet Chess", "Bultos x pallet base"],
-    r.cambios.map(c => [c.a.label, fHL(c.hl), fmt(c.a.hlBChess), c.hlb ? el("b", {}, fmt(c.hlb)) : "igual", fmt(c.a.bxpChess), c.bxp ? el("b", {}, fmt(c.bxp)) : "igual"]), 320));
-  if (r.difHL.length) card.append(el("b", {style: "display:block;margin-top:10px"}, "HL x bulto distinto entre la base y Chess (se mantiene Chess)"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto Chess", "HL x bulto base"],
-    r.difHL.map(c => [c.a.label, fHL(c.hl), fmt(c.a.hlBChess), fmt(c.base)]), 220));
+  if (r.cambios.length) card.append(el("b", {}, "Cambios que se van a aplicar"), el("span", {class: "nota", style: "margin-left:8px"}, "* HL x bulto calculado con la descripción (unidades x volumen), porque Chess no lo tiene y la base no lo trae o no cierra" + (r.corregidos ? ` (${r.corregidos} de la base no cerraban)` : "") + "."), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto Chess", "HL x bulto base", "Bultos x pallet Chess", "Bultos x pallet base"],
+    r.cambios.map(c => [c.a.label, fHL(c.hl), fmt(c.a.hlBChess), c.hlb ? el("b", {title: c.desc ? "calculado con la descripción" : ""}, fmt(c.hlb) + (c.desc ? " *" : "")) : "igual", fmt(c.a.bxpChess), c.bxp ? el("b", {}, fmt(c.bxp)) : "igual"]), 320));
+  if (r.difHL.length) card.append(el("b", {style: "display:block;margin-top:10px"}, "HL x bulto distinto entre la base y Chess (se mantiene Chess)"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto Chess", "HL x bulto base", "Según la descripción"],
+    r.difHL.map(c => [c.a.label, fHL(c.hl), fmt(c.a.hlBChess), fmt(c.base), c.est ? fmt(c.est) + (cercano(c.est, c.a.hlBChess) ? " (= Chess)" : cercano(c.est, c.base) ? " (= base)" : "") : "—"]), 220));
   if (r.conflictos.length) card.append(el("b", {style: "display:block;margin-top:10px"}, "Repetidos con valores distintos (no se aplican)"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto en la base", "Bultos x pallet en la base"],
     r.conflictos.map(c => [c.a.label, fHL(c.hl), c.h ? c.h.map(fmt).join(" / ") : "ok", c.p ? c.p.map(fmt).join(" / ") : "ok"]), 200));
   if (r.sinBase.length) card.append(el("details", {style: "margin-top:10px"}, el("summary", {}, `Con venta en los últimos 12 meses y sin fila en la base (${r.sinBase.length})`),
