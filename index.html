@@ -302,9 +302,9 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 
 // ============================================================================ modelo
 const D = {};
-const ST = (() => { const def = {pag: "abc", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas"};
+const ST = (() => { const def = {pag: "abc", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -333,7 +333,26 @@ function armarModelo(docs, extra) {
   D.mesesDep = Object.keys(D.dep).sort();
   aplicarMapeos(extra.mapeos);
   aplicarAjustes(extra.ajustes);
+  armarEntidades();
 }
+// Entidades del ABC: cada código, o la FAMILIA = unidad de negocio + marca (Chess) + calibre + sabor
+// (códigos que son el mismo producto físico, ej. dos códigos de Corona 0.0 330, van juntos)
+function armarEntidades() {
+  const at = a => ({unTxt: a.unTxt, marcaAgr: a.marcaAgr, marcaTxt: a.marcaTxt, calTxt: a.calTxt, segCza: a.segCza, saborTxt: a.saborTxt});
+  const cod = D.A.map((a, i) => ({...at(a), arts: [i], label: a.label, codigos: String(a.cod), cod: a.cod, nombre: a.nombre}));
+  const fm = new Map(); D.famDe = new Array(D.A.length);
+  D.A.forEach((a, i) => {
+    const k = [a.un, norm(a.marcaDs), norm(a.calDs), norm(a.sabor)].join("|");
+    let f = fm.get(k);
+    if (!f) { f = {...at(a), arts: [], label: `${a.marcaTxt} · ${a.calTxt}` + (a.sabor ? ` · ${a.sabor}` : "")}; fm.set(k, f); }
+    f.arts.push(i); D.famDe[i] = f;
+  });
+  for (const f of fm.values()) { f.arts.sort((x, y) => D.A[x].cod - D.A[y].cod); f.codigos = f.arts.map(i => D.A[i].cod).join(" + "); f.cod = D.A[f.arts[0]].cod; f.nombre = D.A[f.arts[0]].nombre; }
+  D.ENT = {codigo: cod, familia: [...fm.values()].sort((x, y) => x.cod - y.cod)};
+}
+const ENT = () => D.ENT[ST.nivel] || D.ENT.familia;
+const esFam = () => ST.nivel !== "codigo";
+function entOkDe(mask) { const E = ENT(), m = new Uint8Array(E.length); E.forEach((e, j) => { m[j] = e.arts.some(a => mask[a]) ? 1 : 0; }); return m; }
 function aplicarMapeos(mp) {
   const filas = (mp?.marcas || []).map(r => Array.isArray(r) ? r : [r?.n ?? "", r?.a ?? "", r?.s ?? ""]);
   const m = new Map(filas.map(r => [norm(r[0]), r]));
@@ -400,23 +419,28 @@ function valores(med, meses) {
 }
 // ranking ABC de una lista [art, valor]
 function rankear(items) {
-  items.sort((p, q) => q[1] - p[1] || D.A[p[0]].cod - D.A[q[0]].cod);
+  items.sort((p, q) => q[1] - p[1] || p[0] - q[0]);
   const tot = items.reduce((s, x) => s + x[1], 0), {A, B} = D.aj.cortes;
   let acc = 0; const rows = [], map = new Map();
   items.forEach(([a, x], i) => { const prev = tot ? acc / tot : 0; acc += x;
-    const r = {a, v: x, pct: tot ? x / tot : 0, acum: tot ? acc / tot : 0, cl: prev < A - 1e-9 ? "A" : prev < B - 1e-9 ? "B" : "C", rank: i + 1};
+    const r = {e: a, v: x, pct: tot ? x / tot : 0, acum: tot ? acc / tot : 0, cl: prev < A - 1e-9 ? "A" : prev < B - 1e-9 ? "B" : "C", rank: i + 1};
     rows.push(r); map.set(a, r); });
   return {rows, map, tot};
 }
-// ABC de una medida: universo = artículos que pasan "incluir" (null = todos)
+// valores por entidad (familia o código) = suma de sus códigos; NaN si a todos les falta la conversión
+function valoresEnt(med, meses) {
+  const key = "E|" + ST.nivel + "|" + med + "|" + meses.join(",");
+  if (D.cache.has(key)) return D.cache.get(key);
+  const {v} = valores(med, meses), E = ENT(), out = new Float64Array(E.length);
+  E.forEach((e, j) => { let s = 0, nan = false; for (const a of e.arts) { const x = v[a]; if (Number.isNaN(x)) nan = true; else s += x; } out[j] = nan && !(s > 1e-9) ? NaN : s; });
+  const r = {v: out}; D.cache.set(key, r); return r;
+}
+// ABC de una medida: universo = entidades con algún código que pasa "incluir" (máscara de artículos; null = todos)
 function calcABC(med, meses, incluir) {
-  const {v, hl} = valores(med, meses); const items = []; const sinDato = [];
-  for (let a = 0; a < v.length; a++) {
-    if (incluir && !incluir[a]) continue;
-    const x = v[a];
-    if (Number.isNaN(x)) { sinDato.push(a); continue; }
-    if (x > 1e-9 && hl[a] > -1e9) items.push([a, x]);
-  }
+  const {v} = valoresEnt(med, meses), inc = incluir ? entOkDe(incluir) : null, items = [];
+  for (let j = 0; j < v.length; j++) { if (inc && !inc[j]) continue; const x = v[j]; if (x > 1e-9) items.push([j, x]); }
+  const va = valores(med, meses).v, sinDato = [];
+  for (let a = 0; a < va.length; a++) if (Number.isNaN(va[a]) && (!incluir || incluir[a])) sinDato.push(a);
   return {...rankear(items), sinDato};
 }
 
@@ -501,7 +525,10 @@ function controlesMedida() {
   const meses = periodo(ST.medida);
   return el("div", {class: "ctrl"}, el("b", {class: "lb"}, "ABC por"),
     seg(ORDEN_MED.map(k => [k, k === "fr" && !usaDep(periodo("fr")) ? "Frecuencia (aprox.)" : MEDIDAS[k].t]), ST.medida, v => ST.medida = v),
-    el("span", {class: "nota", style: "margin:0"}, ST.medida === "pa" ? "Pallets: para ubicar en la zona de almacenamiento (estibas)." : "HL / bultos / frecuencia: para la cancha de picking."));
+    el("span", {class: "nota", style: "margin:0"}, ST.medida === "pa" ? "Pallets: para ubicar en la zona de almacenamiento (estibas)." : "HL / bultos / frecuencia: para la cancha de picking."),
+    el("b", {class: "lb", style: "margin-left:10px"}, "Productos"),
+    seg([["familia", "Por familia"], ["codigo", "Por código"]], ST.nivel, v => ST.nivel = v),
+    el("span", {class: "nota", style: "margin:0"}, esFam() ? "Familia = UN + marca + calibre + sabor: los códigos del mismo producto van juntos." : "Cada código por separado."));
 }
 function avisosFuente(med, meses, sinDato) {
   const out = [];
@@ -538,7 +565,7 @@ function tablaPlana(id, titulo, sub, cols, filas, opts = {}) {
       onclick: () => { if (est.orden === j) est.asc = !est.asc; else { est.orden = j; est.asc = !!c.asc; } pintar(); }}, c.t))));
     const tb = el("tbody", {}, ...fs.slice(0, est.limite).map(f => el("tr", {}, ...cols.map((c, j) => {
       const v = c.get(f), cont = c.fmt ? c.fmt(v, f) : v;
-      return el("td", {class: (c.num ? "num " : "") + (c.cls ? c.cls(v, f) : ""), style: !c.num && typeof cont === "string" ? "text-align:left" : null}, cont ?? "");
+      return el("td", {class: (c.num ? "num " : "") + (c.cls ? c.cls(v, f) : ""), style: !c.num && typeof cont === "string" ? "text-align:left" : null, title: c.titulo ? c.titulo(f) : null}, cont ?? "");
     }))));
     const tabla = el("table", {class: "tt"}, thead, tb);
     if (opts.total) tabla.append(el("tfoot", {}, el("tr", {class: "total"}, ...opts.total(fs).map((x, j) => el("td", {class: j ? "num" : ""}, x ?? "")))));
@@ -585,8 +612,8 @@ function graficoCurva(rows, med, meses) {
     const i = Math.min(n, Math.max(1, Math.round((mx - ml) / (W - ml - mr) * n))), r = rows[i - 1];
     hl.setAttribute("x1", x(i)); hl.setAttribute("x2", x(i)); hl.classList.remove("hidden");
     pt.setAttribute("cx", x(i)); pt.setAttribute("cy", y(r.acum)); pt.classList.remove("hidden");
-    const a = D.A[r.a];
-    tip.innerHTML = `<b>#${r.rank} · ${a.label}</b><table><tr><td>${medT(med, meses)}</td><td>${MEDIDAS[med].f(r.v)} ${medU(med, meses)}</td></tr><tr><td>Participación</td><td>${fPct(r.pct)}</td></tr><tr><td>Acumulado</td><td>${fPct(r.acum)}</td></tr><tr><td>Clase</td><td><b>${r.cl}</b></td></tr></table>`;
+    const a = ENT()[r.e];
+    tip.innerHTML = `<b>#${r.rank} · ${a.label}</b>${esFam() ? `<div style="opacity:.75;font-size:11px">códigos ${a.codigos}</div>` : ""}<table><tr><td>${medT(med, meses)}</td><td>${MEDIDAS[med].f(r.v)} ${medU(med, meses)}</td></tr><tr><td>Participación</td><td>${fPct(r.pct)}</td></tr><tr><td>Acumulado</td><td>${fPct(r.acum)}</td></tr><tr><td>Clase</td><td><b>${r.cl}</b></td></tr></table>`;
     tip.classList.remove("hidden");
     const bx = box.getBoundingClientRect(); let lx = e.clientX - bx.left + 14; if (lx + 280 > bx.width) lx -= 300;
     tip.style.left = lx + "px"; tip.style.top = Math.max(0, e.clientY - bx.top - 60) + "px";
@@ -608,7 +635,8 @@ PAGINAS.abc = {t: "Curva ABC", r() {
   if (!meses.length) { p.append(el("div", {class: "card"}, el("h3", {}, "No hay meses para ese período"))); return p; }
   const R = calcABC(med, meses, ST.sobre === "filtro" ? artOk : null);
   p.append(...avisosFuente(med, meses, R.sinDato.filter(a => artOk[a])));
-  const vis = R.rows.filter(r => artOk[r.a]), totVis = vis.reduce((s, r) => s + r.v, 0);
+  const eOk = entOkDe(artOk), E = ENT();
+  const vis = R.rows.filter(r => eOk[r.e]), totVis = vis.reduce((s, r) => s + r.v, 0);
   const cuenta = cl => vis.filter(r => r.cl === cl), volCl = cl => cuenta(cl).reduce((s, r) => s + r.v, 0);
   const U = medU(med, meses), F = MEDIDAS[med].f;
   p.append(el("div", {class: "tiles"},
@@ -621,11 +649,12 @@ PAGINAS.abc = {t: "Curva ABC", r() {
     graficoCurva(R.rows, med, meses)));
   // clases en las otras medidas (para comparar)
   const otras = Object.fromEntries(ORDEN_MED.map(k => { const ms = periodo(k); return [k, {ms, R: k === med ? R : calcABC(k, ms, ST.sobre === "filtro" ? artOk : null)}]; }));
-  const valDe = (k, a) => { const x = valores(k, otras[k].ms).v[a]; return x; };
-  const filas = vis.map(r => ({...r, art: D.A[r.a], _txt: D.A[r.a].label}));
+  const valDe = (k, e) => valoresEnt(k, otras[k].ms).v[e];
+  const filas = vis.map(r => ({...r, art: E[r.e], _txt: E[r.e].label + " " + E[r.e].codigos + " " + E[r.e].arts.map(a => D.A[a].nombre).join(" ")}));
   const cols = [
     {t: "#", get: f => f.rank, num: true, asc: true},
-    {t: "Artículo", get: f => f.art.label, asc: true},
+    {t: esFam() ? "Producto (familia)" : "Artículo", get: f => f.art.label, asc: true},
+    ...(esFam() ? [{t: "Códigos", get: f => f.art.codigos, asc: true, titulo: f => f.art.arts.map(a => D.A[a].label).join("\n")}] : []),
     {t: "Unidad de negocio", get: f => f.art.unTxt, asc: true},
     {t: "Marca", get: f => f.art.marcaAgr, asc: true},
     {t: "Calibre", get: f => f.art.calTxt, asc: true},
@@ -634,12 +663,12 @@ PAGINAS.abc = {t: "Curva ABC", r() {
     {t: "% acumulado", get: f => f.acum, fmt: fPct, num: true, tip: "acumulado del universo del ABC"},
     {t: "Clase", get: f => f.cl, fmt: v => badge(v), asc: true},
     ...ORDEN_MED.filter(k => k !== med).flatMap(k => [
-      {t: k === "fr" && !usaDep(otras[k].ms) ? "Frec. (aprox.)" : MEDIDAS[k].t, get: f => valDe(k, f.a), fmt: v => MEDIDAS[k].f(v), num: true, tip: rangoTxt(otras[k].ms)},
-      {t: "ABC " + (k === "fr" ? "frec." : MEDIDAS[k].t.toLowerCase()), get: f => otras[k].R.map.get(f.a)?.cl ?? null, fmt: v => badge(v), asc: true, tip: rangoTxt(otras[k].ms)}]),
+      {t: k === "fr" && !usaDep(otras[k].ms) ? "Frec. (aprox.)" : MEDIDAS[k].t, get: f => valDe(k, f.e), fmt: v => MEDIDAS[k].f(v), num: true, tip: rangoTxt(otras[k].ms)},
+      {t: "ABC " + (k === "fr" ? "frec." : MEDIDAS[k].t.toLowerCase()), get: f => otras[k].R.map.get(f.e)?.cl ?? null, fmt: v => badge(v), asc: true, tip: rangoTxt(otras[k].ms)}]),
   ];
-  p.append(tablaPlana("abc|" + med, "Ranking de artículos", `${vis.length} SKUs · ordenado por ${medT(med, meses)}`, cols, filas,
+  p.append(tablaPlana("abc|" + med + "|" + ST.nivel, esFam() ? "Ranking de productos" : "Ranking de artículos", `${vis.length} SKUs · ordenado por ${medT(med, meses)}`, cols, filas,
     {archivo: `ABC ${MEDIDAS[med].t} ${rangoTxt(meses)}`, hoja: "ABC " + MEDIDAS[med].t, alto: 620,
-     nota: "Las columnas de la derecha muestran la clase del mismo artículo en las otras medidas (cada una con su período). Pasá el mouse por el título para ver el período."}));
+     nota: (esFam() ? "Cada fila es un producto físico (puede juntar varios códigos: pasá el mouse por “Códigos”). " : "") + "Las columnas de la derecha muestran la clase del mismo producto en las otras medidas (cada una con su período). Pasá el mouse por el título para ver el período."}));
   return p;
 }};
 
@@ -659,16 +688,17 @@ PAGINAS.canchas = {t: "ABC por cancha", r() {
     seg(Object.entries(AGRUP).map(([k, v]) => [k, v.t]), ST.agrup, v => { ST.agrup = v; ABIERTOS.clear(); }),
     el("span", {class: "nota", style: "margin:0"}, "Cada grupo tiene su propio ABC (como si fuera una cancha de picking). Usá los filtros de arriba para armar la cancha exacta.")));
   if (!meses.length) { p.append(el("div", {class: "card"}, el("h3", {}, "No hay meses para ese período"))); return p; }
-  const {v} = valores(med, meses);
+  const {v} = valoresEnt(med, meses), E = ENT(), eOk = entOkDe(artOk), va = valores(med, meses).v;
   const grupos = new Map(); const sinDato = [];
-  D.A.forEach((a, i) => { if (!artOk[i]) return; const x = v[i]; if (Number.isNaN(x)) { sinDato.push(i); return; } if (!(x > 1e-9)) return;
-    const k = ag.keys(a).join(" › "); (grupos.get(k) || grupos.set(k, []).get(k)).push([i, x]); });
+  va.forEach((x, a) => { if (artOk[a] && Number.isNaN(x)) sinDato.push(a); });
+  E.forEach((e, j) => { if (!eOk[j]) return; const x = v[j]; if (!(x > 1e-9)) return;
+    const k = ag.keys(e).join(" › "); (grupos.get(k) || grupos.set(k, []).get(k)).push([j, x]); });
   p.append(...avisosFuente(med, meses, sinDato));
   const totGen = [...grupos.values()].flat().reduce((s, x) => s + x[1], 0), F = MEDIDAS[med].f, U = medU(med, meses);
   const res = [...grupos.entries()].map(([k, items]) => ({k, ...rankear(items)})).sort((a, b) => b.tot - a.tot);
   const card = el("div", {class: "card"});
-  const xl = () => [["Grupo", "#", "Código", "Artículo", medT(med, meses), "% del grupo", "% acumulado", "Clase"],
-    ...res.flatMap(g => g.rows.map(r => [g.k, r.rank, D.A[r.a].cod, D.A[r.a].nombre, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]))];
+  const xl = () => [["Grupo", "#", esFam() ? "Códigos" : "Código", esFam() ? "Producto (familia)" : "Artículo", medT(med, meses), "% del grupo", "% acumulado", "Clase"],
+    ...res.flatMap(g => g.rows.map(r => [g.k, r.rank, E[r.e].codigos, esFam() ? E[r.e].label : E[r.e].nombre, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]))];
   card.append(el("h3", {}, `ABC por ${ag.t}`, el("span", {class: "sub"}, `${medT(med, meses)} · ${rangoTxt(meses)} · ${res.length} grupos`),
     el("div", {class: "tools"}, el("button", {onclick: () => { const ab = ABIERTOS.size < res.length; ABIERTOS.clear(); if (ab) res.forEach(g => ABIERTOS.add(g.k)); refrescar(); }}, "± abrir todo"),
       el("button", {onclick: () => bajarExcel(`ABC por ${ag.t} ${MEDIDAS[med].t} ${rangoTxt(meses)}`, [["ABC por grupo", xl()]])}, "Excel"))));
@@ -680,7 +710,7 @@ PAGINAS.canchas = {t: "ABC por cancha", r() {
       el("td", {class: "num"}, F(g.tot)), el("td", {class: "num"}, fPct(totGen ? g.tot / totGen : null)), el("td", {class: "num"}, String(g.rows.length)),
       el("td", {}, n("A") ? el("span", {class: "cls A"}, String(n("A"))) : ""), el("td", {}, n("B") ? el("span", {class: "cls B"}, String(n("B"))) : ""), el("td", {}, n("C") ? el("span", {class: "cls C"}, String(n("C"))) : ""),
       el("td", {}), el("td", {})));
-    if (ab) for (const r of g.rows) tb.append(el("tr", {class: "l1"}, el("td", {title: D.A[r.a].label}, `${r.rank}. ${D.A[r.a].label}`), el("td", {class: "num"}, F(r.v)), el("td", {class: "num"}, fPct(r.pct) + " del grupo"),
+    if (ab) for (const r of g.rows) tb.append(el("tr", {class: "l1"}, el("td", {title: E[r.e].arts.map(a => D.A[a].label).join("\n")}, `${r.rank}. ${E[r.e].label}`, esFam() ? el("span", {class: "mini"}, `  (${E[r.e].codigos})`) : null), el("td", {class: "num"}, F(r.v)), el("td", {class: "num"}, fPct(r.pct) + " del grupo"),
       el("td", {}), el("td", {}), el("td", {}), el("td", {}), el("td", {class: "num"}, fPct(r.acum)), el("td", {}, badge(r.cl))));
   }
   card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, thead, tb,
@@ -690,7 +720,8 @@ PAGINAS.canchas = {t: "ABC por cancha", r() {
 }};
 
 // ---------- 3. DEVOLUCIONES
-const DEV_NIV = {un: {t: "Unidad de negocio", k: a => a.unTxt}, magr: {t: "Marca", k: a => a.marcaAgr}, cal: {t: "Calibre", k: a => a.calTxt}, art: {t: "Artículo", k: a => a.label}};
+const DEV_NIV = {un: {t: "Unidad de negocio", k: i => D.A[i].unTxt}, magr: {t: "Marca", k: i => D.A[i].marcaAgr}, cal: {t: "Calibre", k: i => D.A[i].calTxt},
+                 fam: {t: "Producto (familia)", k: i => D.famDe[i].label + " (" + D.famDe[i].codigos + ")"}, art: {t: "Código", k: i => D.A[i].label}};
 PAGINAS.dev = {t: "Devoluciones", r() {
   const p = el("div");
   if (!D.mesesDep.length) {
@@ -709,7 +740,7 @@ PAGINAS.dev = {t: "Devoluciones", r() {
   const g = new Map(); let T = {hf: 0, bf: 0, ne: 0, hd: 0, bd: 0, nd: 0};
   for (const m of meses) for (const [a, x] of D.dep[m].m) {
     if (!artOk[a]) continue;
-    const k = niv.k(D.A[a]); const o = g.get(k) || {k, hf: 0, bf: 0, ne: 0, hd: 0, bd: 0, nd: 0};
+    const k = niv.k(a); const o = g.get(k) || {k, hf: 0, bf: 0, ne: 0, hd: 0, bd: 0, nd: 0};
     for (const c of ["hf", "bf", "ne", "hd", "bd", "nd"]) { o[c] += x[c]; T[c] += x[c]; }
     g.set(k, o);
   }
@@ -736,7 +767,7 @@ PAGINAS.dev = {t: "Devoluciones", r() {
     nota: "Devuelto = notas de crédito con mercadería (rechazos y devoluciones). Colores: rojo desde 3% devuelto, amarillo desde 1,5%."}));
   // evolución mensual del % devuelto
   const ult = D.mesesDep.slice(-12), ev = new Map();
-  for (const m of ult) for (const [a, x] of D.dep[m].m) { if (!artOk[a]) continue; const k = niv.k(D.A[a]); const o = ev.get(k) || {k, _txt: k, f: {}, d: {}}; o.f[m] = (o.f[m] || 0) + x.hf; o.d[m] = (o.d[m] || 0) + x.hd; ev.set(k, o); }
+  for (const m of ult) for (const [a, x] of D.dep[m].m) { if (!artOk[a]) continue; const k = niv.k(a); const o = ev.get(k) || {k, _txt: k, f: {}, d: {}}; o.f[m] = (o.f[m] || 0) + x.hf; o.d[m] = (o.d[m] || 0) + x.hd; ev.set(k, o); }
   const colsE = [{t: niv.t, get: f => f.k, asc: true}, ...ult.map(m => ({t: mesTxt(m), get: f => f.f[m] ? (f.d[m] || 0) / f.f[m] : null, fmt: fPct, num: true, cls: v => v >= 0.03 ? "pct-low" : v >= 0.015 ? "pct-mid" : ""}))];
   p.append(tablaPlana("deve|" + ST.devNiv, "% devuelto por mes", "HL devueltos ÷ HL facturados", colsE, [...ev.values()], {estilo: "margin-top:14px", archivo: `Devoluciones por mes por ${niv.t}`, alto: 420}));
   return p;
@@ -758,28 +789,35 @@ async function cargarCierres() {
 }
 // arma las hojas del Excel del cierre: ABC de TODO el depósito (sin filtros) en las 4 medidas, cada una con su período recomendado
 function armarCierre(mes) {
+  const nivelAntes = ST.nivel; ST.nivel = "familia";
+  try { return armarCierreFam(mes); } finally { ST.nivel = nivelAntes; }
+}
+function armarCierreFam(mes) {
+  const E = ENT();
   const cerr = D.meses.filter(m => m < mes);
   const med = {}, ab = {};
   for (const k of ORDEN_MED) { const ms = cerr.slice(-MEDIDAS[k].meses); med[k] = ms; ab[k] = calcABC(k, ms, null); }
   const ahora = new Date().toISOString();
   const resumen = [["CIERRE ABC — DEPÓSITO LOGÍSTICA TOTAL SRL"], [], ["ABC vigente para", mesTxtLargo(mes)], ["Cerrado el", fLocal(ahora)],
     ["Cerrado por", FB?.a?.currentUser?.email || "(modo archivo)"], ["Cortes", `A hasta ${nf0.format(D.aj.cortes.A * 100)}% · B hasta ${nf0.format(D.aj.cortes.B * 100)}% · C hasta 100%`],
-    ["Criterio", "Artículos ordenados de mayor a menor; un artículo es A mientras el acumulado de los anteriores esté por debajo del corte A, B mientras esté por debajo del corte B, el resto C."],
+    ["Productos", "Por familia: unidad de negocio + marca (Chess) + calibre + sabor. Los códigos del mismo producto se suman (columna Códigos)."],
+    ["Criterio", "Productos ordenados de mayor a menor; un artículo es A mientras el acumulado de los anteriores esté por debajo del corte A, B mientras esté por debajo del corte B, el resto C."],
     ["Fuente", usaDep(med.hl) ? "Bajada del depósito (API Chess): por fecha de entrega, facturado menos devuelto." : "Ventas de la API de Chess (las del tablero comercial): venta neta (facturas menos notas de crédito), por mes."],
     [], ["Medida", "Uso", "Período", "SKUs", "SKUs A", "SKUs B", "SKUs C", "Total"]];
   for (const k of ORDEN_MED) { const R = ab[k], c = cl => R.rows.filter(r => r.cl === cl).length;
     resumen.push([k === "fr" && !usaDep(med[k]) ? "Frecuencia (aprox.: clientes con compra por mes)" : MEDIDAS[k].t, MEDIDAS[k].uso, rangoTxt(med[k]), R.rows.length, c("A"), c("B"), c("C"), Math.round(R.tot * 100) / 100]); }
-  const hojaMed = k => [["#", "Código", "Artículo", "Unidad de negocio", "Segmento CZA", "Marca", "Marca (detalle)", "Calibre", `${MEDIDAS[k].t} (${rangoTxt(med[k])})`, "% del total", "% acumulado", "Clase"],
-    ...ab[k].rows.map(r => { const a = D.A[r.a]; return [r.rank, a.cod, a.nombre, a.unTxt, a.segCza, a.marcaAgr, a.marcaTxt, a.calTxt, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]; })];
-  const todos = new Set(ORDEN_MED.flatMap(k => ab[k].rows.map(r => r.a)));
-  const comp = [["Código", "Artículo", "Unidad de negocio", "Marca", "Calibre", "HL x bulto", "Bultos x pallet", "Clase HL", "Clase bultos", "Clase pallets", "Clase frecuencia"],
-    ...[...todos].sort((x, y) => (ab.hl.map.get(x)?.rank ?? 1e9) - (ab.hl.map.get(y)?.rank ?? 1e9)).map(a => { const A = D.A[a];
-      return [A.cod, A.nombre, A.unTxt, A.marcaAgr, A.calTxt, A.hlB || "", A.bxp || "", ...ORDEN_MED.map(k => ab[k].map.get(a)?.cl || "")]; })];
+  const hojaMed = k => [["#", "Códigos", "Producto (familia)", "Unidad de negocio", "Segmento CZA", "Marca", "Marca (detalle)", "Calibre", `${MEDIDAS[k].t} (${rangoTxt(med[k])})`, "% del total", "% acumulado", "Clase"],
+    ...ab[k].rows.map(r => { const a = E[r.e]; return [r.rank, a.codigos, a.label, a.unTxt, a.segCza, a.marcaAgr, a.marcaTxt, a.calTxt, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]; })];
+  const todos = new Set(ORDEN_MED.flatMap(k => ab[k].rows.map(r => r.e)));
+  const conv = (e, c) => [...new Set(e.arts.map(a => D.A[a][c]).filter(x => x > 0))].join(" / ");
+  const comp = [["Códigos", "Producto (familia)", "Unidad de negocio", "Marca", "Calibre", "HL x bulto", "Bultos x pallet", "Clase HL", "Clase bultos", "Clase pallets", "Clase frecuencia"],
+    ...[...todos].sort((x, y) => (ab.hl.map.get(x)?.rank ?? 1e9) - (ab.hl.map.get(y)?.rank ?? 1e9)).map(j => { const A = E[j];
+      return [A.codigos, A.label, A.unTxt, A.marcaAgr, A.calTxt, conv(A, "hlB"), conv(A, "bxp"), ...ORDEN_MED.map(k => ab[k].map.get(j)?.cl || "")]; })];
   // por cancha (UN › calibre), en bultos
-  const grupos = new Map(), vb = valores("bu", med.bu).v;
-  D.A.forEach((a, i) => { const x = vb[i]; if (x > 1e-9) { const k = a.unTxt + " › " + a.calTxt; (grupos.get(k) || grupos.set(k, []).get(k)).push([i, x]); } });
-  const canchas = [["UN › Calibre", "#", "Código", "Artículo", `Bultos (${rangoTxt(med.bu)})`, "% del grupo", "% acumulado", "Clase en el grupo"],
-    ...[...grupos.entries()].map(([k, it]) => ({k, ...rankear(it)})).sort((p, q) => q.tot - p.tot).flatMap(g => g.rows.map(r => [g.k, r.rank, D.A[r.a].cod, D.A[r.a].nombre, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]))];
+  const grupos = new Map(), vb = valoresEnt("bu", med.bu).v;
+  E.forEach((a, i) => { const x = vb[i]; if (x > 1e-9) { const k = a.unTxt + " › " + a.calTxt; (grupos.get(k) || grupos.set(k, []).get(k)).push([i, x]); } });
+  const canchas = [["UN › Calibre", "#", "Códigos", "Producto (familia)", `Bultos (${rangoTxt(med.bu)})`, "% del grupo", "% acumulado", "Clase en el grupo"],
+    ...[...grupos.entries()].map(([k, it]) => ({k, ...rankear(it)})).sort((p, q) => q.tot - p.tot).flatMap(g => g.rows.map(r => [g.k, r.rank, E[r.e].codigos, E[r.e].label, Math.round(r.v * 100) / 100, Math.round(r.pct * 10000) / 10000, Math.round(r.acum * 10000) / 10000, r.cl]))];
   const hojas = [["Resumen", resumen], ["ABC HL", hojaMed("hl")], ["ABC Bultos", hojaMed("bu")], ["ABC Pallets", hojaMed("pa")], ["ABC Frecuencia", hojaMed("fr")], ["Comparativo", comp], ["Por UN y calibre (bultos)", canchas]];
   const info = {mes, fecha: ahora, por: FB?.a?.currentUser?.email || "", cortes: {...D.aj.cortes}, periodos: Object.fromEntries(ORDEN_MED.map(k => [k, med[k]])),
                 skus: Object.fromEntries(ORDEN_MED.map(k => [k, ["A", "B", "C"].map(cl => ab[k].rows.filter(r => r.cl === cl).length)])), fuente: usaDep(med.hl) ? "deposito" : "ventas"};
