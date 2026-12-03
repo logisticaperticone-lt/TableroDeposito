@@ -834,6 +834,7 @@ async function cerrarABC(mes) {
   if (i >= 0) CIERRES.lista[i] = reg; else (CIERRES.lista = CIERRES.lista || []).unshift(reg);
   CIERRES.lista.sort((a, b) => b.id.localeCompare(a.id));
   await bajarExcel(nombreCierre(mes), hojas);
+  if (!LOCAL()) await publicarABC(mes).catch(e => { PUB.error = e.message || String(e); });
 }
 PAGINAS.cierres = {t: "Cierres ABC", sinFiltros: true, r() {
   const p = el("div"), pg = this;
@@ -856,7 +857,7 @@ PAGINAS.cierres = {t: "Cierres ABC", sinFiltros: true, r() {
     card.append(b);
     if (LOCAL()) card.append(el("div", {class: "nota"}, "Modo archivo: se descarga pero no se guarda."));
   } else card.append(el("div", {class: "nota"}, "Solo un administrador puede cerrar el ABC. Los cierres anteriores se pueden descargar abajo."));
-  p.append(card);
+  p.append(card, cardPublico());
   if (CIERRES.error) p.append(el("div", {class: "aviso-box amar"}, "No pude leer los cierres guardados: " + CIERRES.error));
   const lista = CIERRES.lista;
   const tabla = el("div", {class: "card"}, el("h3", {}, "Cierres guardados", el("span", {class: "sub"}, `${lista.length}`)));
@@ -871,6 +872,156 @@ PAGINAS.cierres = {t: "Cierres ABC", sinFiltros: true, r() {
         try { let h = c._hojas; if (!h) { h = await desdeB64(c.data); c._hojas = h; } await bajarExcel(nombreCierre(c.id), h); }
         catch (e) { mostrarAviso("No pude armar el Excel: " + e.message, "err"); } }}, "Descargar Excel"))))))));
   p.append(tabla);
+  return p;
+}};
+
+// ---------- ABC PÚBLICO para LoToWarehouse: solo código → clase (sin volúmenes), lectura sin login
+const COL_PUB = "deposito_publico";
+const URL_PUB = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents/${COL_PUB}/abc_vigente`;
+const PUB = {doc: null, error: "", enCurso: null};
+// picking (canchas) = ABC por bultos, 3 meses cerrados; estibas (zonas de piso) = ABC por pallets, 6 meses cerrados. Todo el depósito, por familia.
+function armarPublico(mes) {
+  const antes = ST.nivel; ST.nivel = "familia";
+  try {
+    const E = ENT(), cerr = D.meses.filter(m => m < mes);
+    const per = {picking: cerr.slice(-MEDIDAS.bu.meses), estibas: cerr.slice(-MEDIDAS.pa.meses)};
+    const R = {picking: calcABC("bu", per.picking, null), estibas: calcABC("pa", per.estibas, null)};
+    const art = {};
+    for (const [k, letra] of [["picking", "p"], ["estibas", "e"]])
+      for (const row of R[k].rows) for (const a of E[row.e].arts) {
+        const o = art[String(D.A[a].cod)] ||= {f: E[row.e].label, cods: E[row.e].codigos};
+        o[letra] = row.cl; o[letra + "r"] = row.rank;
+      }
+    const cuenta = k => Object.fromEntries(["A", "B", "C"].map(cl => [cl, R[k].rows.filter(r => r.cl === cl).length]));
+    return {v: 1, mes, generado: new Date().toISOString(), por: FB?.a?.currentUser?.email || "", cortes: {...D.aj.cortes}, periodos: per,
+      fuente: usaDep(per.picking) ? "deposito" : "ventas", familias: {picking: cuenta("picking"), estibas: cuenta("estibas")},
+      criterio: "p = clase de picking (canchas): ABC por bultos; e = clase de estibas (zonas de pallets en piso): ABC por pallets. Por familia (UN + marca + calibre + sabor): todos los códigos de la familia llevan la misma clase. pr/er = puesto en el ranking. Un código que no figura no tuvo movimiento en el período (tratarlo como C).",
+      articulos: art};
+  } finally { ST.nivel = antes; }
+}
+async function publicarABC(mes = D.mesActual) {
+  if (LOCAL()) throw new Error("en modo archivo no se publica");
+  if (PUB.enCurso) return PUB.enCurso;
+  PUB.enCurso = (async () => {
+    const o = armarPublico(mes), {fs, db} = FB, cab = {mes, generado: o.generado, por: o.por, articulos: Object.keys(o.articulos).length, json: JSON.stringify(o)};
+    await fs.setDoc(fs.doc(db, COL_PUB, "abc_vigente"), cab);
+    await fs.setDoc(fs.doc(db, COL_PUB, "abc_" + mes), cab);   // histórico: el ABC con el que se midió cada mes
+    PUB.doc = {mes, generado: o.generado, por: o.por, articulos: cab.articulos}; PUB.error = "";
+  })().finally(() => { PUB.enCurso = null; });
+  return PUB.enCurso;
+}
+// los admins lo republican solos una vez por día (los meses cerrados se siguen corrigiendo con devoluciones hasta el día 10)
+function autoPublicar() {
+  if (LOCAL() || !D.esAdmin) return;
+  const hoy = new Date().toLocaleDateString("sv");
+  if (PUB.doc && PUB.doc.mes === D.mesActual && new Date(PUB.doc.generado).toLocaleDateString("sv") === hoy) return;
+  publicarABC().then(() => { if (ST.pag === "cierres") refrescar(); })
+    .catch(e => { PUB.error = e.message || String(e); console.warn("ABC público:", PUB.error); if (ST.pag === "cierres") refrescar(); });
+}
+function cardPublico() {
+  const card = el("div", {class: "card", style: "margin-bottom:14px"});
+  card.append(el("h3", {}, "ABC para LoToWarehouse", el("span", {class: "sub"}, "código → clase, se lee sin usuario")));
+  card.append(el("div", {class: "nota", style: "font-size:13px;line-height:1.5"},
+    "Se publica solo la letra de cada código (sin volúmenes). ", el("b", {}, "Picking"), ": ABC por bultos de los últimos 3 meses cerrados (para las canchas). ",
+    el("b", {}, "Estibas"), ": ABC por pallets de los últimos 6 meses cerrados (para las zonas de pallets en piso). Por familia, todo el depósito, con los cortes de Ajustes. ",
+    "Se actualiza sola una vez por día cuando entra un administrador y cada vez que se cierra el ABC del mes."));
+  const d = PUB.doc;
+  card.append(el("div", {style: "margin:8px 0;font-size:13px"}, d ? ["Publicado: ", el("b", {}, `ABC de ${mesTxtLargo(d.mes)}`), ` · ${fLocal(d.generado)} · ${(d.por || "").split("@")[0]} · ${nf0.format(d.articulos || 0)} códigos`] : "Todavía no se publicó."));
+  if (PUB.error) card.append(el("div", {class: "aviso-box amar"}, /permission|insufficient/i.test(PUB.error)
+    ? "Firestore no deja escribir el ABC público: falta agregar la regla de deposito_publico (está en reglas_deposito.txt)." : "No se pudo publicar: " + PUB.error));
+  const url = el("input", {class: "inp", readonly: true, value: URL_PUB, style: "width:100%;max-width:760px;font-size:11.5px", onclick: e => e.target.select()});
+  card.append(el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Dirección"), url,
+    el("button", {class: "btn", onclick: () => navigator.clipboard?.writeText(URL_PUB).then(() => mostrarAviso("Dirección copiada.", "ok"))}, "Copiar")));
+  if (D.esAdmin && !LOCAL()) { const b = el("button", {class: "btn prim"}, "Publicar ahora");
+    b.onclick = async () => { b.disabled = true; b.textContent = "Publicando…";
+      try { await publicarABC(); mostrarAviso("ABC publicado para LoToWarehouse.", "ok"); } catch (e) { PUB.error = e.message || String(e); mostrarAviso("No se pudo publicar: " + PUB.error, "err"); }
+      refrescar(); };
+    card.append(b); }
+  return card;
+}
+
+// ---------- 6. CANCHAS HOY vs ABC: el layout de LoToWarehouse (qué código hay en cada frente) cruzado con el ABC de picking
+const LOTO = "https://jorgevichdarian.github.io/lotowarehouse/";
+const LAY = {sem: null, error: "", cargando: null};
+function cargarLayout() {
+  if (LAY.cargando) return LAY.cargando;
+  const url = new URLSearchParams(location.search).get("semilla") || LOTO + "semilla.js";
+  LAY.cargando = fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now()).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+    .then(t => { LAY.sem = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); })   // se lee como datos, no se ejecuta
+    .catch(e => { LAY.error = e.message || String(e); });
+  return LAY.cargando;
+}
+const ZONA_T = {A: "zona A", B: "zona B", C: "zona C", "-": "sin categoría"};
+PAGINAS.layout = {t: "Canchas hoy vs ABC", sinFiltros: true, r() {
+  const p = el("div");
+  if (!LAY.sem && !LAY.error) { cargarLayout().then(() => { if (ST.pag === "layout") refrescar(); }); p.append(el("div", {class: "card"}, el("h3", {}, "Leyendo el layout de LoToWarehouse…"))); return p; }
+  if (!LAY.sem) { p.append(el("div", {class: "card"}, el("h3", {}, "No pude leer el layout de LoToWarehouse"), el("div", {class: "nota"}, LAY.error))); return p; }
+  const meses = periodo("bu");
+  p.append(controlesPeriodo("bu"));
+  if (!meses.length) { p.append(el("div", {class: "card"}, el("h3", {}, "No hay meses para ese período"))); return p; }
+  const antes = ST.nivel; ST.nivel = "familia";
+  let R, vb, famIdx;
+  try { R = calcABC("bu", meses, null); vb = valoresEnt("bu", meses).v; famIdx = new Map(D.ENT.familia.map((f, j) => [f, j])); } finally { ST.nivel = antes; }
+  const porCod = new Map(D.A.map((a, i) => [String(a.cod), i]));
+  const S = LAY.sem, B = S.bloques;
+  // frentes ocupados de canchas: un renglón por código en el frente
+  const items = [];
+  for (const [k, pos] of Object.entries(S.pos || {})) {
+    const [bid, c] = k.split("|"), b = B[bid]; if (!b || b.tipo !== "cancha") continue;
+    for (const it of pos.it || []) {
+      const i = porCod.get(String(+it.s)), j = i == null ? null : famIdx.get(D.famDe[i]), r = j == null ? null : R.map.get(j);
+      items.push({cancha: b.grupo, bloque: b.nombre, frente: c, zona: (b.abc || {})[c] || "-", cod: String(it.s), i, j,
+        nombre: i == null ? "(código que no está en Chess)" : D.A[i].nombre, fam: j == null ? "" : D.ENT.familia[j].label, cl: r ? r.cl : null, rank: r ? r.rank : null});
+    }
+  }
+  // bultos de cada familia repartidos entre los frentes que la tienen
+  const nFr = new Map(); for (const x of items) if (x.j != null) nFr.set(x.j, (nFr.get(x.j) || 0) + 1);
+  for (const x of items) x.bu = x.j != null && vb[x.j] > 0 ? vb[x.j] / nFr.get(x.j) : 0;
+  const totBu = R.tot, enCancha = [...nFr.keys()].reduce((s, j) => s + (vb[j] > 0 ? vb[j] : 0), 0);
+  const ok = x => x.zona !== "-" && x.cl && x.zona === x.cl, medible = x => x.zona !== "-";
+  const conZona = items.filter(medible), adh = conZona.length ? conZona.filter(ok).length / conZona.length : null;
+  const sinFrente = R.rows.filter(r => r.cl === "A" && !nFr.has(r.e));
+  p.append(el("div", {class: "tiles"},
+    tile("Frentes ocupados", nf0.format(items.length), `${new Set(items.map(x => x.cancha)).size} canchas · layout del ${(S.dia || "").split("-").reverse().join("/")}`),
+    tile("Adherencia al ABC", adh == null ? "–" : fPct(adh), `${conZona.filter(ok).length} de ${conZona.length} frentes con categoría`, adh != null && adh >= 0.9 ? "tA" : "tC"),
+    tile("Bultos que salen de las canchas", totBu ? fPct(enCancha / totBu) : "–", `${fInt(enCancha)} de ${fInt(totBu)} bultos · ${rangoTxt(meses)}`),
+    tile("Productos A sin frente", nf0.format(sinFrente.length), "se pickean de otro lado o falta cargarlos en el layout", sinFrente.length ? "tB" : "tA")));
+  // resumen por cancha: bultos pickeados y clase de la cancha
+  const g = new Map();
+  for (const x of items) { const o = g.get(x.cancha) || g.set(x.cancha, {k: x.cancha, fr: new Set(), bu: 0, n: 0, ok: 0, cz: 0, mal: 0, baj: 0}).get(x.cancha);
+    o.fr.add(x.bloque + x.frente); o.bu += x.bu; if (medible(x)) { o.cz++; if (ok(x)) o.ok++; else if (x.cl && x.cl < x.zona) o.mal++; else if (x.cl) o.baj++; } }
+  const cs = rankear([...g.values()].map((o, i) => [i, o.bu])), lista = [...g.values()];
+  const filasC = lista.map((o, i) => ({...o, nf: o.fr.size, cl: cs.map.get(i).cl, pct: cs.map.get(i).pct, _txt: o.k}));
+  p.append(tablaPlana("lay-c", "Bultos pickeados por cancha", `ABC de las canchas por bultos · ${rangoTxt(meses)}`, [
+    {t: "Cancha", get: f => f.k, asc: true}, {t: "Frentes", get: f => f.nf, num: true},
+    {t: "Bultos", get: f => f.bu, fmt: fInt, num: true}, {t: "% de lo pickeado en canchas", get: f => f.pct, fmt: fPct, num: true},
+    {t: "Bultos por frente", get: f => f.nf ? f.bu / f.nf : 0, fmt: fInt, num: true, tip: "intensidad: cuánto trabaja cada frente de la cancha"},
+    {t: "Clase de la cancha", get: f => f.cl, fmt: v => badge(v), asc: true},
+    {t: "Adherencia", get: f => f.cz ? f.ok / f.cz : null, fmt: fPct, num: true, cls: v => v == null ? "" : v >= 0.9 ? "" : v >= 0.7 ? "pct-mid" : "pct-low"},
+    {t: "Frentes a subir", get: f => f.mal, num: true, tip: "un A en zona B o C, o un B en zona C: conviene acercarlo"},
+    {t: "Frentes a bajar", get: f => f.baj, num: true, tip: "un B o C ocupando una zona mejor que la que pide"}],
+    filasC, {orden: 2, asc: false, sinBuscar: true, archivo: "Canchas por bultos",
+      nota: "Los bultos de cada producto se reparten entre los frentes que lo tienen. La clase de la cancha sale de ordenar las canchas por bultos con los mismos cortes del ABC. Adherencia = frentes donde la clase del producto coincide con la categoría de la zona (verde A, amarillo B, rojo C en el croquis)."}));
+  // frente por frente
+  const est = x => !medible(x) ? "Sin categoría" : !x.cl ? "Sin movimiento" : ok(x) ? "OK" : x.cl < x.zona ? `Subir: ${x.cl} en zona ${x.zona}` : `Bajar: ${x.cl} en zona ${x.zona}`;
+  p.append(tablaPlana("lay-f", "Frente por frente", "qué hay hoy en cada frente y su clase de picking", [
+    {t: "Cancha", get: f => f.bloque, asc: true}, {t: "Frente", get: f => f.frente, asc: true, sort: f => f.bloque + "|" + f.frente.split("-").map(n => n.padStart(3, "0")).join("-")},
+    {t: "Zona", get: f => f.zona, fmt: v => v === "-" ? "–" : badge(v), asc: true}, {t: "Código", get: f => f.cod, asc: true},
+    {t: "Artículo", get: f => f.nombre, asc: true}, {t: "Producto (familia)", get: f => f.fam, asc: true},
+    {t: "Bultos (parte del frente)", get: f => f.bu, fmt: fInt, num: true}, {t: "# ABC", get: f => f.rank, num: true, asc: true},
+    {t: "Clase picking", get: f => f.cl, fmt: v => badge(v), asc: true},
+    {t: "Estado", get: est, asc: true, cls: v => /^Subir/.test(v) ? "pct-low" : /^Bajar/.test(v) ? "pct-mid" : ""}],
+    items.map(x => ({...x, _txt: [x.bloque, x.cod, x.nombre, x.fam].join(" ")})), {orden: 1, asc: true, alto: 560, archivo: "Canchas hoy vs ABC",
+      nota: "Subir = el producto rota más de lo que pide su zona (acercarlo a la cabecera/pasarela). Bajar = rota menos (libera un lugar bueno)."}));
+  // productos A que no tienen frente
+  if (sinFrente.length) { const E = D.ENT.familia;
+    p.append(tablaPlana("lay-a", "Productos A de picking sin frente en las canchas", `${sinFrente.length} productos`, [
+      {t: "#", get: f => f.rank, num: true, asc: true}, {t: "Producto (familia)", get: f => E[f.e].label, asc: true}, {t: "Códigos", get: f => E[f.e].codigos, asc: true},
+      {t: "Bultos", get: f => f.v, fmt: fInt, num: true}, {t: "% del total", get: f => f.pct, fmt: fPct, num: true}],
+      sinFrente.map(r => ({...r, _txt: E[r.e].label + " " + E[r.e].codigos})), {estilo: "margin-top:14px", archivo: "A sin frente", alto: 360}));
+  }
+  p.append(el("div", {class: "nota", style: "margin-top:10px"}, "Fuente del layout: ", el("a", {href: LOTO + "#mapa", target: "_blank"}, "LoToWarehouse"),
+    ` (planilla "Layout" cargada el ${(S.dia || "").split("-").reverse().join("/")}). Cuando LoToWarehouse lea el ABC publicado, la adherencia se va a ver ahí en vivo con lo que carga el celular.`));
   return p;
 }};
 
@@ -1063,7 +1214,7 @@ function editorUsuarios() {
 }
 
 // ============================================================================ navegación
-const ORDEN_PAG = ["abc", "canchas", "dev", "cierres", "ajustes"];
+const ORDEN_PAG = ["abc", "canchas", "layout", "dev", "cierres", "ajustes"];
 function dibujarTabs() {
   const n = $("#tabs"); n.innerHTML = "";
   for (const k of ORDEN_PAG) { const pg = PAGINAS[k]; if (pg.soloAdmin && !D.esAdmin) continue;
@@ -1089,6 +1240,7 @@ function iniciar(docs, extra) {
   ["#pantallaLogin", "#cargando"].forEach(s => $(s).classList.add("hidden"));
   $("#app").classList.remove("hidden");
   refrescar();
+  autoPublicar();
 }
 
 // ============================================================================ carga
@@ -1122,7 +1274,8 @@ async function cargarDesdeFirebase() {
     $("#cargando").textContent = `Cargando datos… ${++i}/${nombres.length}`;
   }));
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
-  const [mapeos, usuarios, ajustes, metaDep] = await Promise.all([get("tablero_config", "mapeos"), get(COL_CFG, "usuarios"), get(COL_CFG, "ajustes"), get(COL_DEP, "meta")]);
+  const [mapeos, usuarios, ajustes, metaDep, pub] = await Promise.all([get("tablero_config", "mapeos"), get(COL_CFG, "usuarios"), get(COL_CFG, "ajustes"), get(COL_DEP, "meta"), get(COL_PUB, "abc_vigente")]);
+  if (pub) { const {json, ...cab} = pub; PUB.doc = cab; }
   let dep = [];
   if (metaDep?.meses) dep = (await Promise.all(Object.keys(metaDep.meses).filter(m => m >= desde).map(m => get(COL_DEP, "m_" + m)))).filter(Boolean);
   const yo = (FB.a.currentUser?.email || "").toLowerCase();
