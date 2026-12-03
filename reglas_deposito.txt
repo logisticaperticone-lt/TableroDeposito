@@ -44,3 +44,12 @@ Qué hace
   puede leer las ventas (las necesita para el ABC) pero NO ve ni toca los Ajustes del comercial.
 - ivojorgevich1932001@gmail.com es siempre admin del depósito (así se puede crear la lista la primera vez).
 - Solo se entra con Google.
+
+------------------------------------------------------------------------------------------
+4) (03/12/2026) ABC PÚBLICO PARA LOTOWAREHOUSE: agregar esta línea debajo de "match /deposito_docs/"
+------------------------------------------------------------------------------------------
+
+    match /deposito_publico/{doc} { allow read: if true; allow write: if esAdminDep(); }        // solo código → A/B/C, lo lee LoToWarehouse
+
+- Lectura pública: cualquiera con la dirección ve la letra ABC de cada código (sin volúmenes ni clientes).
+- Escritura: solo los admins del depósito (lo escribe el tablero solo).
