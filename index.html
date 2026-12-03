@@ -929,8 +929,9 @@ PAGINAS.ajustes = {t: "⚙ Ajustes", soloAdmin: true, sinFiltros: true, r() {
   p.append(editorUsuarios());
   return p;
 }};
-// ---------- Base SKU del depósito (Excel con Código, HL x bulto, Bultos x Pallet): se compara con Chess
-// y lo que es distinto (o falta en Chess) queda como ajuste.
+// ---------- Base SKU del depósito (Excel con Código, HL x bulto, Bultos x Pallet): se compara con Chess.
+// Bultos x pallet: manda la base (es como se arma en el depósito). HL x bulto: manda Chess (es el dato con el que se
+// factura); de la base solo se toma cuando Chess no lo tiene, y las diferencias se listan para revisar.
 const BASE_SKU = {prev: null, msg: ""};
 function tablaSimple(cab, filas, alto = 360) {
   return el("div", {class: "tw", style: `max-height:${alto}px`}, el("table", {class: "tt"},
@@ -960,23 +961,25 @@ async function leerBaseSku(file) {
   throw new Error("no encontré una hoja con las columnas Código, HL x bulto y Bultos x Pallet");
 }
 function compararBaseSku(base, hl12) {
-  const res = {iguales: 0, cambios: [], conflictos: [], noEnChess: 0, sinBase: []};
+  const res = {iguales: 0, cambios: [], conflictos: [], noEnChess: 0, sinBase: [], difHL: []};
   const valor = (lst, k) => { const vs = [...new Set(lst.map(x => x[k]).filter(v => v > 0).map(v => Math.round(v * 1e6) / 1e6))]; return vs.length === 1 ? {v: vs[0]} : vs.length > 1 ? {conflicto: vs} : {v: 0}; };
   for (const [cod, lst] of base.porCod) {
     const i = D.artIdx.get(cod); if (i === undefined) { res.noEnChess++; continue; }
     const a = D.A[i], h = valor(lst, "hlb"), p = valor(lst, "bxp");
     if (h.conflicto || p.conflicto) { res.conflictos.push({a, h: h.conflicto, p: p.conflicto, hl: hl12[i]}); continue; }
-    const difH = h.v > 0 && !cercano(h.v, a.hlBChess), difP = p.v > 0 && !cercano(p.v, a.bxpChess);
+    const difH = h.v > 0 && !(a.hlBChess > 0), difP = p.v > 0 && !cercano(p.v, a.bxpChess);
+    if (h.v > 0 && a.hlBChess > 0 && !cercano(h.v, a.hlBChess)) res.difHL.push({a, base: h.v, hl: hl12[i]});
     if (difH || difP) res.cambios.push({a, hlb: difH ? h.v : 0, bxp: difP ? p.v : 0, hl: hl12[i]}); else res.iguales++;
   }
   D.A.forEach((a, i) => { if (Math.abs(hl12[i]) > 0.01 && !base.porCod.has(a.cod)) res.sinBase.push({a, hl: hl12[i]}); });
-  for (const k of ["cambios", "conflictos", "sinBase"]) res[k].sort((x, y) => y.hl - x.hl);
+  for (const k of ["cambios", "conflictos", "sinBase", "difHL"]) res[k].sort((x, y) => y.hl - x.hl);
   return res;
 }
 function editorBaseSku(hl12) {
   const card = el("div", {class: "card", style: "margin-bottom:14px"}, el("h3", {}, "Cargar base SKU del depósito", el("span", {class: "sub"}, "Excel con Código, HL x bulto y Bultos x Pallet")));
-  card.append(el("div", {class: "nota"}, "Se compara código por código con Chess. Lo que coincide no se toca. Lo que es distinto, o falta en Chess, queda como ajuste (“a usar”). ",
-    "Si un código aparece repetido con valores distintos, no se aplica y se lista para revisar."));
+  card.append(el("div", {class: "nota"}, "Se compara código por código con Chess. Bultos x pallet: si la base dice otra cosa, manda la base (es cómo se arma en el depósito). ",
+    "HL x bulto: manda Chess (es el dato con el que se factura); de la base solo se completa lo que Chess no tiene, y las diferencias quedan listadas para revisar. ",
+    "Si un código aparece repetido con valores distintos, no se aplica."));
   const inp = el("input", {type: "file", accept: ".xlsx,.xls,.xlsm", style: "display:none"});
   inp.onchange = async () => {
     const f = inp.files[0]; inp.value = ""; if (!f) return;
@@ -992,11 +995,14 @@ function editorBaseSku(hl12) {
   card.append(el("div", {class: "tiles", style: "margin:8px 0"},
     tile("Códigos en la base", nf0.format(pv.base.porCod.size), `${pv.archivo} · hoja ${pv.base.hoja}`),
     tile("Iguales a Chess", nf0.format(r.iguales), "no se tocan"),
-    tile("Distintos o faltan en Chess", nf0.format(r.cambios.length), "se cargan como ajuste", r.cambios.length ? "tB" : ""),
+    tile("Se cargan como ajuste", nf0.format(r.cambios.length), "bultos x pallet distinto, o lo que falta en Chess", r.cambios.length ? "tB" : ""),
+    tile("HL x bulto distinto a Chess", nf0.format(r.difHL.length), "se mantiene Chess: revisar", r.difHL.length ? "tB" : ""),
     tile("Repetidos con valores distintos", nf0.format(r.conflictos.length), "no se aplican: revisar en la base", r.conflictos.length ? "tB" : ""),
     tile("Con venta y sin fila en la base", nf0.format(r.sinBase.length), "siguen con lo de Chess")));
   if (r.cambios.length) card.append(el("b", {}, "Cambios que se van a aplicar"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto Chess", "HL x bulto base", "Bultos x pallet Chess", "Bultos x pallet base"],
     r.cambios.map(c => [c.a.label, fHL(c.hl), fmt(c.a.hlBChess), c.hlb ? el("b", {}, fmt(c.hlb)) : "igual", fmt(c.a.bxpChess), c.bxp ? el("b", {}, fmt(c.bxp)) : "igual"]), 320));
+  if (r.difHL.length) card.append(el("b", {style: "display:block;margin-top:10px"}, "HL x bulto distinto entre la base y Chess (se mantiene Chess)"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto Chess", "HL x bulto base"],
+    r.difHL.map(c => [c.a.label, fHL(c.hl), fmt(c.a.hlBChess), fmt(c.base)]), 220));
   if (r.conflictos.length) card.append(el("b", {style: "display:block;margin-top:10px"}, "Repetidos con valores distintos (no se aplican)"), tablaSimple(["Artículo", "HL (12 meses)", "HL x bulto en la base", "Bultos x pallet en la base"],
     r.conflictos.map(c => [c.a.label, fHL(c.hl), c.h ? c.h.map(fmt).join(" / ") : "ok", c.p ? c.p.map(fmt).join(" / ") : "ok"]), 200));
   if (r.sinBase.length) card.append(el("details", {style: "margin-top:10px"}, el("summary", {}, `Con venta en los últimos 12 meses y sin fila en la base (${r.sinBase.length})`),
@@ -1005,7 +1011,9 @@ function editorBaseSku(hl12) {
     el("button", {class: "btn prim", style: "margin:0", onclick: async () => {
       const hlb = {...D.aj.hlb}, bxp = {...D.aj.bxp};
       for (const [cod, lst] of pv.base.porCod) { const i = D.artIdx.get(cod); if (i === undefined) continue;   // lo que la base dice igual a Chess: sin ajuste
-        if (!r.conflictos.some(c => c.a.cod === cod) && !r.cambios.some(c => c.a.cod === cod)) { delete hlb[cod]; delete bxp[cod]; } }
+        if (r.conflictos.some(c => c.a.cod === cod)) continue;
+        if (D.A[i].hlBChess > 0) delete hlb[cod];                                     // HL x bulto: manda Chess
+        if (!r.cambios.some(c => c.a.cod === cod)) { delete hlb[cod]; delete bxp[cod]; } }
       for (const c of r.cambios) { if (c.hlb) hlb[c.a.cod] = c.hlb; if (c.bxp) bxp[c.a.cod] = c.bxp; }
       const nuevo = {cortes: D.aj.cortes, hlb, bxp, baseSku: {archivo: pv.archivo, cargada: new Date().toISOString(), cambios: r.cambios.length}};
       if (await guardarCfg("ajustes", nuevo, `Base SKU aplicada: ${r.cambios.length} ajustes.`)) { BASE_SKU.prev = null; aplicarAjustes(nuevo); refrescar(); } }}, `Aplicar ${r.cambios.length} ajustes`),
