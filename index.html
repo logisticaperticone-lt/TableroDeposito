@@ -890,12 +890,12 @@ function armarPublico(mes) {
     for (const [k, letra] of [["picking", "p"], ["estibas", "e"]])
       for (const row of R[k].rows) for (const a of E[row.e].arts) {
         const o = art[String(D.A[a].cod)] ||= {f: E[row.e].label, cods: E[row.e].codigos};
-        o[letra] = row.cl; o[letra + "r"] = row.rank;
+        o[letra] = row.cl; o[letra + "r"] = row.rank; o[letra + "w"] = Math.round(row.pct * 1e6) / 1e4;
       }
     const cuenta = k => Object.fromEntries(["A", "B", "C"].map(cl => [cl, R[k].rows.filter(r => r.cl === cl).length]));
     return {v: 1, mes, generado: new Date().toISOString(), por: FB?.a?.currentUser?.email || "", cortes: {...D.aj.cortes}, periodos: per,
       fuente: usaDep(per.picking) ? "deposito" : "ventas", familias: {picking: cuenta("picking"), estibas: cuenta("estibas")},
-      criterio: "p = clase de picking (canchas): ABC por bultos; e = clase de estibas (zonas de pallets en piso): ABC por pallets. Por familia (UN + marca + calibre + sabor): todos los códigos de la familia llevan la misma clase. pr/er = puesto en el ranking. Un código que no figura no tuvo movimiento en el período (tratarlo como C).",
+      criterio: "p = clase de picking (canchas): ABC por bultos; e = clase de estibas (zonas de pallets en piso): ABC por pallets. Por familia (UN + marca + calibre + sabor): todos los códigos de la familia llevan la misma clase. pr/er = puesto en el ranking; pw/ew = % de la familia en el total (bultos de picking / pallets de estibas), para repartir lugares. Un código que no figura no tuvo movimiento en el período (tratarlo como C).",
       articulos: art};
   } finally { ST.nivel = antes; }
 }
@@ -922,7 +922,7 @@ function cardPublico() {
   const card = el("div", {class: "card", style: "margin-bottom:14px"});
   card.append(el("h3", {}, "ABC para LoToWarehouse", el("span", {class: "sub"}, "código → clase, se lee sin usuario")));
   card.append(el("div", {class: "nota", style: "font-size:13px;line-height:1.5"},
-    "Se publica solo la letra de cada código (sin volúmenes). ", el("b", {}, "Picking"), ": ABC por bultos de los últimos 3 meses cerrados (para las canchas). ",
+    "Se publica la letra de cada código y el % que pesa su familia en el total (sin bultos ni pallets). ", el("b", {}, "Picking"), ": ABC por bultos de los últimos 3 meses cerrados (para las canchas). ",
     el("b", {}, "Estibas"), ": ABC por pallets de los últimos 6 meses cerrados (para las zonas de pallets en piso). Por familia, todo el depósito, con los cortes de Ajustes. ",
     "Se actualiza sola una vez por día cuando entra un administrador y cada vez que se cierra el ABC del mes."));
   const d = PUB.doc;
