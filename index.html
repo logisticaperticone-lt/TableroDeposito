@@ -892,10 +892,23 @@ function armarPublico(mes) {
         const o = art[String(D.A[a].cod)] ||= {f: E[row.e].label, cods: E[row.e].codigos};
         o[letra] = row.cl; o[letra + "r"] = row.rank; o[letra + "w"] = Math.round(row.pct * 1e6) / 1e4;
       }
+    // TENDENCIA: el mismo ABC de picking pero solo con el mes en curso (lo que va del mes, se actualiza todos los días).
+    // No cambia el layout: LoToWarehouse lo usa para avisar qué productos vienen subiendo o bajando de clase.
+    let tend = null;
+    try {
+      if (D.meses.includes(D.mesActual)) {
+        const T = calcABC("bu", [D.mesActual], null);
+        for (const row of T.rows) for (const a of E[row.e].arts) {
+          const o = art[String(D.A[a].cod)] ||= {f: E[row.e].label, cods: E[row.e].codigos};
+          o.t = row.cl; o.tw = Math.round(row.pct * 1e6) / 1e4;
+        }
+        tend = {mes: D.mesActual, hasta: D.hoy, familias: T.rows.length};
+      }
+    } catch (e) { console.warn("tendencia:", e); }
     const cuenta = k => Object.fromEntries(["A", "B", "C"].map(cl => [cl, R[k].rows.filter(r => r.cl === cl).length]));
     return {v: 1, mes, generado: new Date().toISOString(), por: FB?.a?.currentUser?.email || "", cortes: {...D.aj.cortes}, periodos: per,
-      fuente: usaDep(per.picking) ? "deposito" : "ventas", familias: {picking: cuenta("picking"), estibas: cuenta("estibas")},
-      criterio: "p = clase de picking (canchas): ABC por bultos; e = clase de estibas (zonas de pallets en piso): ABC por pallets. Por familia (UN + marca + calibre + sabor): todos los códigos de la familia llevan la misma clase. pr/er = puesto en el ranking; pw/ew = % de la familia en el total (bultos de picking / pallets de estibas), para repartir lugares. Un código que no figura no tuvo movimiento en el período (tratarlo como C).",
+      fuente: usaDep(per.picking) ? "deposito" : "ventas", familias: {picking: cuenta("picking"), estibas: cuenta("estibas")}, tendencia: tend,
+      criterio: "p = clase de picking (canchas): ABC por bultos; e = clase de estibas (zonas de pallets en piso): ABC por pallets. Por familia (UN + marca + calibre + sabor): todos los códigos de la familia llevan la misma clase. pr/er = puesto en el ranking; pw/ew = % de la familia en el total (bultos de picking / pallets de estibas), para repartir lugares. t/tw = clase y % de picking SOLO del mes en curso (tendencia, no se usa para el layout). Un código que no figura no tuvo movimiento en el período (tratarlo como C).",
       articulos: art};
   } finally { ST.nivel = antes; }
 }
