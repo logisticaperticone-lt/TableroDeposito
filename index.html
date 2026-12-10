@@ -304,7 +304,7 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 const D = {};
 const ST = (() => { const def = {pag: "abc", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiPer: ST.kpiPer, kpiSel: ST.kpiSel})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -1226,12 +1226,185 @@ function editorUsuarios() {
   return card;
 }
 
+// ============================================================================ KPIs depósito
+// Se leen en vivo del Google Sheet "Reporte KPI" (pestaña Deposito = un registro por día; pestaña Config KPI =
+// objetivo, condición, responsable y formato de cada indicador). La planilla está compartida con link, así que no
+// hace falta ninguna bajada: cada vez que se abre esta pestaña (o se toca Actualizar) trae lo último cargado.
+const KPI_SHEET = "1k8-svDGsWFJb3oEfg9y5u3kPEPs4jWRfH1Md3JPcMJc";
+const KPI_URL = `https://docs.google.com/spreadsheets/d/${KPI_SHEET}/edit`;
+const KPI = {filas: null, cols: null, cfg: {}, error: null, cargando: null, cuando: null};
+const gviz = hoja => fetch(`https://docs.google.com/spreadsheets/d/${KPI_SHEET}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(hoja)}&_=${Date.now()}`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
+function csvFilas(t) {
+  const rows = []; let r = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { r.push(f); f = ""; } else if (c === "\n") { r.push(f); rows.push(r); r = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f || r.length) { r.push(f); rows.push(r); }
+  return rows;
+}
+const KPI_SUMA = /^(bultos pickeados|errores picking|pallets clasificados|pallets enviados|reempacado|cantidad interplantas|accidente interplanta|horas extras|personas horas extras)/i;
+function cargarKPI() {
+  if (KPI.cargando) return KPI.cargando;
+  KPI.error = null;
+  return KPI.cargando = Promise.all([gviz("Deposito"), gviz("Config KPI").catch(() => "")]).then(([dep, cfg]) => {
+    const R = csvFilas(dep), H = R[0].map(h => h.trim());
+    const C = {}; csvFilas(cfg).slice(1).forEach(r => { if (r[0]) C[r[0].trim().toLowerCase()] = {area: r[1], mostrar: /^s/i.test(r[2] || ""), obj: r[3] === "" ? null : +String(r[3]).replace(",", "."), cond: (r[4] || "").trim().toLowerCase(), resp: r[5] || "", fmt: (r[6] || "").trim().toLowerCase()}; });
+    const cols = [];
+    H.forEach((h, j) => { if (!j || !h) return; const c = C[h.toLowerCase()] || {}; cols.push({j, n: h, ...c, mostrar: c.area === undefined ? true : c.mostrar, suma: KPI_SUMA.test(h), pct: c.fmt === "porcentaje" || /%/.test(h)}); });
+    const filas = [];
+    R.slice(1).forEach(r => { const m = String(r[0] || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m) return;
+      const f = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`, v = {};
+      cols.forEach(c => { let s = String(r[c.j] ?? "").trim(); if (s === "") return; let x;
+        if (s.endsWith("%")) x = parseFloat(s.replace(",", ".")) / 100; else x = parseFloat(s.replace(",", "."));
+        if (!isFinite(x)) return; if (c.pct && !s.endsWith("%") && x > 1.5) x /= 100; v[c.n] = x; });
+      filas.push({f, v}); });
+    filas.sort((a, b) => a.f < b.f ? -1 : 1);
+    cols.forEach(c => { const con = filas.filter(x => c.n in x.v); c.ult = con.length ? con[con.length - 1].f : null; c.ndias = con.length; });
+    KPI.filas = filas; KPI.cols = cols.filter(c => c.ndias); KPI.cuando = new Date().toISOString();
+  }).catch(e => { KPI.error = e.message || String(e); }).finally(() => { KPI.cargando = null; });
+}
+const kpiFmt = (c, v) => v == null || !isFinite(v) ? "–" : c.pct ? fPct(v) : Math.abs(v) >= 100 || c.suma || Number.isInteger(v) ? fInt(v) : nf2.format(v);
+const kpiCumple = (c, v) => { if (c.obj == null || v == null || !c.cond) return null;
+  if (/mayor/.test(c.cond)) return v >= c.obj - 1e-9; if (/menor/.test(c.cond)) return v <= c.obj + 1e-9; if (/^igual/.test(c.cond)) return Math.abs(v - c.obj) < (c.pct ? 0.005 : 1e-6); return null; };
+const kpiObjTxt = c => c.obj == null || !c.cond ? "" : (/mayor/.test(c.cond) ? "≥ " : /menor/.test(c.cond) ? "≤ " : "= ") + kpiFmt({...c, suma: false}, c.obj);
+function kpiResumen(c, filas) {
+  const xs = filas.filter(x => c.n in x.v).map(x => x.v[c.n]); if (!xs.length) return null;
+  const tot = xs.reduce((a, b) => a + b, 0), prom = tot / xs.length;
+  const ok = xs.map(x => kpiCumple(c, x)).filter(x => x != null);
+  return {n: xs.length, tot, prom, val: c.suma ? tot : prom, ult: xs[xs.length - 1], max: Math.max(...xs), min: Math.min(...xs), okN: ok.filter(Boolean).length, okT: ok.length, sem: kpiCumple(c, prom)};
+}
+function kpiPeriodo() {
+  const F = KPI.filas, ult = F.length ? F[F.length - 1].f : new Date().toISOString().slice(0, 10), per = ST.kpiPer || "mes:" + ult.slice(0, 7);
+  const menos = (iso, d) => { const x = new Date(iso + "T12:00:00"); x.setDate(x.getDate() - d); return x.toISOString().slice(0, 10); };
+  if (per === "30d") { const d = menos(ult, 29); return {t: "últimos 30 días", filas: F.filter(x => x.f >= d), prev: F.filter(x => x.f >= menos(ult, 59) && x.f < d), prevT: "30 días anteriores"}; }
+  if (per === "anio") { const y = ult.slice(0, 4); return {t: "año " + y, filas: F.filter(x => x.f.startsWith(y)), prev: [], prevT: ""}; }
+  const m = per.slice(4), pm = sumarMes(m, -1);
+  return {t: mesTxtLargo(m), filas: F.filter(x => x.f.startsWith(m)), prev: F.filter(x => x.f.startsWith(pm)), prevT: mesTxtLargo(pm), mes: m};
+}
+function svgLinea(pts, c, {w = 900, h = 220, obj = c.obj, mini = false} = {}) {
+  if (!pts.length) return "";
+  const pad = mini ? 2 : 34, ys = pts.map(p => p.y).concat(obj != null && !mini ? [obj] : []);
+  let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; } const rg = hi - lo; lo -= rg * .08; hi += rg * .08;
+  const X = i => pad + (pts.length === 1 ? (w - 2 * pad) / 2 : i * (w - 2 * pad - (mini ? 0 : 0)) / (pts.length - 1)), Y = v => (mini ? 2 : 10) + (h - (mini ? 4 : 34)) * (1 - (v - lo) / (hi - lo));
+  const d = pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.y).toFixed(1)).join("");
+  let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px">`;
+  if (!mini) { for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); s += `<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" stroke="#eef0f3"/><text x="${pad - 4}" y="${y + 3}" font-size="10" text-anchor="end" fill="#8a9099">${kpiFmt(c, v)}</text>`; }
+    const paso = Math.max(1, Math.ceil(pts.length / 12)); pts.forEach((p, i) => { if (i % paso === 0) s += `<text x="${X(i)}" y="${h - 6}" font-size="10" text-anchor="middle" fill="#8a9099">${p.l}</text>`; }); }
+  if (obj != null) s += `<line x1="${pad}" x2="${w - pad}" y1="${Y(obj)}" y2="${Y(obj)}" stroke="#d64545" stroke-dasharray="5 4" stroke-width="${mini ? 1 : 1.5}"/>`;
+  s += `<path d="${d}" fill="none" stroke="var(--brand)" stroke-width="${mini ? 1.5 : 2}"/>`;
+  if (!mini && pts.length > 6) { const ma = pts.map((p, i) => { const v = pts.slice(Math.max(0, i - 6), i + 1).map(q => q.y); return v.reduce((a, b) => a + b, 0) / v.length; });
+    s += `<path d="${ma.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("")}" fill="none" stroke="#f47230" stroke-width="2" opacity=".85"/>`; }
+  if (!mini) pts.forEach((p, i) => { const okk = kpiCumple(c, p.y); s += `<circle cx="${X(i)}" cy="${Y(p.y)}" r="3" fill="${okk == null ? "var(--brand)" : okk ? "#11a35a" : "#d64545"}"><title>${p.t}: ${kpiFmt({...c, suma: false}, p.y)}</title></circle>`; });
+  return s + "</svg>";
+}
+function svgBarras(bars, c, {w = 900, h = 200} = {}) {
+  if (!bars.length) return "";
+  const pad = 34, vals = bars.map(b => b.y).concat(c.obj != null ? [c.obj] : []), hi = Math.max(...vals, 0) * 1.1 || 1, lo = Math.min(0, ...vals);
+  const bw = (w - 2 * pad) / bars.length, Y = v => 10 + (h - 34) * (1 - (v - lo) / (hi - lo));
+  let s = `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px">`;
+  bars.forEach((b, i) => { const ok = kpiCumple(c, b.yc ?? b.y), x = pad + i * bw + bw * .15;
+    s += `<rect x="${x}" y="${Math.min(Y(b.y), Y(0))}" width="${bw * .7}" height="${Math.abs(Y(0) - Y(b.y))}" rx="3" fill="${ok == null ? "var(--brand)" : ok ? "#2fae6b" : "#d96565"}"><title>${b.t}: ${kpiFmt(c, b.y)}</title></rect><text x="${x + bw * .35}" y="${Y(b.y) - 4}" font-size="10" text-anchor="middle" fill="#444">${kpiFmt(c, b.y)}</text><text x="${x + bw * .35}" y="${h - 6}" font-size="10.5" text-anchor="middle" fill="#666">${b.l}</text>`; });
+  if (c.obj != null && !c.suma) s += `<line x1="${pad}" x2="${w - pad}" y1="${Y(c.obj)}" y2="${Y(c.obj)}" stroke="#d64545" stroke-dasharray="5 4" stroke-width="1.5"/>`;
+  return s + "</svg>";
+}
+const DIAS_SEM = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+PAGINAS.kpi = {t: "KPIs depósito", sinFiltros: true, r() {
+  const p = el("div");
+  if (!KPI.filas && !KPI.error) { cargarKPI().then(() => { if (ST.pag === "kpi") refrescar(); }); p.append(el("div", {class: "card"}, el("h3", {}, "Leyendo el Reporte KPI (Google Sheets)…"))); return p; }
+  if (KPI.error && !KPI.filas) { p.append(el("div", {class: "card"}, el("h3", {}, "No pude leer el Reporte KPI"), el("div", {class: "nota"}, KPI.error + ". La planilla tiene que estar compartida como “cualquier persona con el link puede ver”."), el("button", {class: "btn", onclick: () => { KPI.error = null; refrescar(); }}, "Reintentar"))); return p; }
+  const F = KPI.filas, cols = KPI.cols, ultF = F.length ? F[F.length - 1].f : "", P = kpiPeriodo();
+  const meses = [...new Set(F.map(x => x.f.slice(0, 7)))];
+  const selPer = el("select", {class: "inp", onchange: e => { ST.kpiPer = e.target.value; guardarEstado(); refrescar(); }},
+    el("option", {value: "30d"}, "Últimos 30 días"), ...meses.slice().reverse().map(m => el("option", {value: "mes:" + m}, mesTxtLargo(m))), el("option", {value: "anio"}, "Año completo"));
+  selPer.value = ST.kpiPer || "mes:" + ultF.slice(0, 7);
+  p.append(el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Período"), selPer,
+    el("span", {class: "nota", style: "margin:0"}, `Datos del `, el("a", {href: KPI_URL, target: "_blank"}, "Reporte KPI · pestaña Deposito"), ` · último día cargado ${fechaCorta(ultF)} · leído ${fLocal(KPI.cuando)}`),
+    el("button", {class: "btn", onclick: () => { KPI.filas = null; refrescar(); }}, "Actualizar")));
+  // desactualizados
+  const atras = cols.filter(c => c.mostrar && c.ult && (new Date(ultF) - new Date(c.ult)) / 864e5 > 6);
+  if (atras.length) p.append(el("div", {class: "aviso-box amar"}, el("b", {}, `${atras.length} indicadores sin cargar hace más de una semana: `), atras.map(c => `${c.n} (último ${fechaCorta(c.ult)})`).join(" · ")));
+  // tarjetas
+  const sel = cols.find(c => c.n === ST.kpiSel) || cols.find(c => c.n === "Productividad Picking") || cols[0];
+  const tarj = c => { const r = kpiResumen(c, P.filas), rp = kpiResumen(c, P.prev);
+    const borde = r && r.sem != null ? (r.sem ? "#2fae6b" : "#d64545") : "var(--line)";
+    const dif = r && rp ? r.val - rp.val : null, mejor = dif == null || c.obj == null ? null : /menor/.test(c.cond) ? dif < 0 : dif > 0;
+    const pts = P.filas.filter(x => c.n in x.v).map(x => ({y: x.v[c.n]}));
+    return el("div", {class: "tile", style: `border-left-color:${borde};cursor:pointer;${c.n === sel.n ? "box-shadow:0 0 0 2px var(--accent)" : ""}`, title: "Ver el detalle", onclick: () => { ST.kpiSel = c.n; refrescar(); }},
+      el("div", {class: "t", style: "display:flex;justify-content:space-between;gap:6px"}, el("span", {}, c.n), r && r.sem != null ? el("span", {style: `color:${borde};font-weight:700`}, r.sem ? "✔" : "✘") : ""),
+      el("div", {class: "v"}, r ? kpiFmt(c, r.val) : "–"),
+      el("div", {class: "d mini"}, r ? [(c.suma ? `total · prom. ${kpiFmt({...c, suma: false}, r.prom)}/día` : "promedio diario"), kpiObjTxt(c) ? ` · obj ${kpiObjTxt(c)}` : ""].join("") : "sin datos en el período"),
+      r && r.okT ? el("div", {class: "d mini"}, `cumplió ${r.okN} de ${r.okT} días (${fPct(r.okN / r.okT)})`) : "",
+      dif != null ? el("div", {class: "d mini", style: `color:${mejor == null ? "var(--ink2)" : mejor ? "var(--up)" : "var(--down)"}`}, `${dif >= 0 ? "▲" : "▼"} ${kpiFmt(c, Math.abs(dif))} vs ${P.prevT}`) : "",
+      pts.length > 1 ? el("div", {class: "chart", html: svgLinea(pts, c, {w: 200, h: 34, mini: true})}) : "");
+  };
+  const princ = cols.filter(c => c.mostrar), otros = cols.filter(c => !c.mostrar);
+  p.append(el("h3", {style: "margin:6px 0 8px"}, `Indicadores principales · ${P.t}`), el("div", {class: "tiles"}, ...princ.map(tarj)));
+  // derivados
+  const sumDe = (n, fl) => fl.filter(x => n in x.v).reduce((a, x) => a + x.v[n], 0);
+  const ambos = (a, b) => P.filas.filter(x => a in x.v && b in x.v);
+  const der = [];
+  { const fl = ambos("Errores Picking", "Bultos Pickeados"), b = sumDe("Bultos Pickeados", fl); if (b) der.push(tile("Errores cada 1.000 bultos", nf2.format(sumDe("Errores Picking", fl) / b * 1000), `${fInt(sumDe("Errores Picking", fl))} errores en ${fInt(b)} bultos (${fl.length} días con los dos datos)`)); }
+  { const fl = P.filas.filter(x => "Bultos Pickeados" in x.v && x.v["Bultos Pickeados"] > 0); if (fl.length) der.push(tile("Días operados", fInt(fl.length), `prom. ${fInt(sumDe("Bultos Pickeados", fl) / fl.length)} bultos/día · máx ${fInt(Math.max(...fl.map(x => x.v["Bultos Pickeados"])))}`)); }
+  { const a = sumDe("Pallets Clasificados", P.filas), b = sumDe("Pallets por Clasificar", ambos("Pallets por Clasificar", "Pallets Clasificados")); if (b) der.push(tile("Clasificado vs pendiente", fPct(a / b), `${fInt(a)} pallets clasificados sobre ${fInt(b)} por clasificar`)); }
+  { const fl = P.filas.filter(x => "Rotura Almacen" in x.v || "Rotura Entrega" in x.v); if (fl.length) der.push(tile("Rotura total (almacén + entrega)", nf1.format(sumDe("Rotura Almacen", fl) + sumDe("Rotura Entrega", fl)), `almacén ${nf1.format(sumDe("Rotura Almacen", fl))} · entrega ${nf1.format(sumDe("Rotura Entrega", fl))}`)); }
+  { const fl = P.filas.filter(x => "Cantidad Interplantas" in x.v), n = sumDe("Cantidad Interplantas", fl); if (n) der.push(tile("Interplantas", fInt(n), `accidentes reportados ${fInt(sumDe("Accidente Interplanta Reportado", fl))} · no reportados ${fInt(sumDe("Accidente Interplanta no reportado", fl))}`)); }
+  if (der.length) p.append(el("h3", {style: "margin:6px 0 8px"}, "Cruces"), el("div", {class: "tiles"}, ...der));
+  if (otros.length) p.append(el("h3", {style: "margin:6px 0 8px"}, "Otros indicadores ", el("span", {class: "mini"}, "(en Config KPI figuran con Mostrar = no)")), el("div", {class: "tiles"}, ...otros.map(tarj)));
+  // detalle
+  if (sel) { const rr = kpiResumen(sel, P.filas);
+    const pts = P.filas.filter(x => sel.n in x.v).map(x => ({y: x.v[sel.n], l: x.f.slice(8, 10) + "/" + x.f.slice(5, 7), t: DIAS_SEM[new Date(x.f + "T12:00:00").getDay()] + " " + fechaCorta(x.f)}));
+    const anio = (ultF || "").slice(0, 4), bars = meses.filter(m => m.startsWith(anio)).map(m => { const r = kpiResumen(sel, F.filter(x => x.f.startsWith(m))); return r ? {y: r.val, yc: r.prom, l: MESES_TXT[+m.slice(5)], t: mesTxtLargo(m)} : null; }).filter(Boolean);
+    p.append(el("div", {class: "card", style: "margin-top:6px"},
+      el("h3", {}, sel.n, el("span", {class: "sub"}, ` · ${P.t}${kpiObjTxt(sel) ? " · objetivo " + kpiObjTxt(sel) + " (" + sel.cond + ")" : " · sin objetivo cargado"}${sel.resp ? " · responsable " + sel.resp : ""}`)),
+      rr ? el("div", {class: "nota"}, `${rr.n} días con dato · promedio ${kpiFmt({...sel, suma: false}, rr.prom)} · mínimo ${kpiFmt({...sel, suma: false}, rr.min)} · máximo ${kpiFmt({...sel, suma: false}, rr.max)}${sel.suma ? " · total " + kpiFmt(sel, rr.tot) : ""} · último dato ${fechaCorta(sel.ult)}`) : el("div", {class: "nota"}, "Sin datos en el período."),
+      el("div", {class: "legend nota"}, el("i", {style: "background:var(--brand)"}), "valor del día (punto verde = cumple, rojo = no cumple)   ", el("i", {style: "background:#f47230"}), "promedio móvil 7 días   ", el("i", {style: "background:#d64545"}), "objetivo"),
+      el("div", {class: "chart", html: svgLinea(pts, sel)}),
+      bars.length ? el("div", {}, el("h3", {style: "margin-top:12px"}, `Mes a mes ${anio}`, el("span", {class: "sub"}, sel.suma ? " · total del mes (color según el promedio diario vs objetivo)" : " · promedio diario del mes")), el("div", {class: "chart", html: svgBarras(bars, sel)})) : ""));
+  }
+  // tabla mes a mes de todos
+  const anio = (ultF || "").slice(0, 4), mA = meses.filter(m => m.startsWith(anio));
+  const celda = (c, fl) => { const r = kpiResumen(c, fl); if (!r) return el("td", {class: "num", style: "color:#bbb"}, "–");
+    return el("td", {class: "num " + (r.sem == null ? "" : r.sem ? "sem-verde" : "sem-rojo"), title: `${r.n} días · cumplió ${r.okN}/${r.okT}`}, kpiFmt(c, r.val)); };
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Todos los indicadores, mes a mes ${anio}`, el("span", {class: "sub"}, " · cantidades: total del mes; el resto: promedio diario · verde/rojo según el objetivo · tocá una fila para ver el gráfico")),
+    el("div", {class: "tw"}, el("table", {class: "tt resumen"},
+      el("thead", {}, el("tr", {}, el("th", {}, "Indicador"), el("th", {}, "Objetivo"), ...mA.map(m => el("th", {}, MESES_TXT[+m.slice(5)])), el("th", {}, "Año"), el("th", {}, "Último dato"), el("th", {}, "Responsable"))),
+      el("tbody", {}, ...cols.map(c => el("tr", {style: "cursor:pointer", class: c.n === sel?.n ? "sel" : "", onclick: () => { ST.kpiSel = c.n; refrescar(); }},
+        el("td", {}, c.n), el("td", {class: "num"}, kpiObjTxt(c)), ...mA.map(m => celda(c, F.filter(x => x.f.startsWith(m)))), celda(c, F.filter(x => x.f.startsWith(anio))), el("td", {class: "num"}, fechaCorta(c.ult)), el("td", {}, c.resp || ""))))))));
+  // por día de la semana
+  const dsCols = ["Bultos Pickeados", "Productividad Picking", "Camiones Cargados a Tiempo [%]", "Errores Picking", "Rotura Almacen", "Rotura Entrega", "Ausentismo Deposito [%]"].map(n => cols.find(c => c.n === n)).filter(Boolean);
+  const dsF = P.filas.length >= 20 ? P.filas : F.slice(-90);
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Por día de la semana", el("span", {class: "sub"}, ` · promedio de cada día (${P.filas.length >= 20 ? P.t : "últimos 90 registros"})`)),
+    el("div", {class: "tw"}, el("table", {class: "tt resumen"},
+      el("thead", {}, el("tr", {}, el("th", {}, "Día"), ...dsCols.map(c => el("th", {}, c.n)))),
+      el("tbody", {}, ...[1, 2, 3, 4, 5, 6].map(d => { const fl = dsF.filter(x => new Date(x.f + "T12:00:00").getDay() === d); if (!fl.length) return null;
+        return el("tr", {}, el("td", {}, DIAS_SEM[d] + ` (${fl.length})`), ...dsCols.map(c => { const r = kpiResumen(c, fl); return el("td", {class: "num " + (r && r.sem != null ? (r.sem ? "sem-verde" : "sem-rojo") : "")}, r ? kpiFmt({...c, suma: false}, r.prom) : "–"); })); }))))));
+  // registro diario
+  const dias = P.filas.slice().reverse(), visibles = cols;
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Registro diario", el("span", {class: "sub"}, ` · ${P.t} · ${dias.length} días`),
+      el("button", {class: "btn", style: "float:right", onclick: () => { const lin = [["Fecha", ...visibles.map(c => c.n)].join(";"), ...P.filas.map(x => [x.f, ...visibles.map(c => c.n in x.v ? String(x.v[c.n]).replace(".", ",") : "")].join(";"))];
+        const a = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lin.join("\n")], {type: "text/csv"})), download: `kpis_deposito_${P.t.replace(/\s+/g, "_")}.csv`}); a.click(); }}, "Descargar CSV")),
+    el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt diario"},
+      el("thead", {}, el("tr", {}, el("th", {}, "Fecha"), ...visibles.map(c => el("th", {title: c.n}, c.n.length > 18 ? c.n.slice(0, 17) + "…" : c.n)))),
+      el("tbody", {}, ...dias.map(x => el("tr", {}, el("td", {}, DIAS_SEM[new Date(x.f + "T12:00:00").getDay()] + " " + fechaCorta(x.f)),
+        ...visibles.map(c => { const v = x.v[c.n], ok = kpiCumple(c, v); return el("td", {class: "num " + (ok == null ? "" : ok ? "pct-ok" : "pct-low")}, v == null ? "" : kpiFmt({...c, suma: false}, v)); }))))))));
+  return p;
+}};
+
 // ============================================================================ navegación
-const ORDEN_PAG = ["abc", "canchas", "layout", "dev", "cierres", "ajustes"];
+// pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
+const GRUPOS = [{t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "KPIs depósito", ks: ["kpi"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
+const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
   const n = $("#tabs"); n.innerHTML = "";
-  for (const k of ORDEN_PAG) { const pg = PAGINAS[k]; if (pg.soloAdmin && !D.esAdmin) continue;
-    n.append(el("button", {class: k === ST.pag ? "on" : "", onclick: () => { ST.pag = k; guardarEstado(); refrescar(); }}, pg.t)); }
+  for (const g of GRUPOS) { const ks = g.ks.filter(k => PAGINAS[k] && !(PAGINAS[k].soloAdmin && !D.esAdmin)); if (!ks.length) continue;
+    const on = ks.includes(ST.pag);
+    n.append(el("button", {class: on ? "on" : "", onclick: () => { if (on) return; const u = (ST.ultSub || {})[g.t]; ST.pag = ks.includes(u) ? u : ks[0]; guardarEstado(); refrescar(); }}, g.t)); }
+}
+function subBarra() {
+  const g = grupoDe(ST.pag); if (!g || g.ks.length < 2) return null;
+  ST.ultSub = {...(ST.ultSub || {}), [g.t]: ST.pag};
+  return el("div", {class: "ctrl", style: "margin-bottom:10px"}, seg(g.ks.map(k => [k, PAGINAS[k].t]), ST.pag, k => { ST.pag = k; }));
 }
 function refrescar() {
   if (!PAGINAS[ST.pag] || (PAGINAS[ST.pag].soloAdmin && !D.esAdmin)) ST.pag = "abc";
@@ -1239,7 +1412,7 @@ function refrescar() {
   $("#filtros").classList.toggle("hidden", !!PAGINAS[ST.pag].sinFiltros);
   const main = $("#main"); main.innerHTML = "";
   const t0 = performance.now();
-  try { main.append(PAGINAS[ST.pag].r()); }
+  try { const sb = subBarra(); if (sb) main.append(sb); main.append(PAGINAS[ST.pag].r()); }
   catch (e) { console.error(e); main.append(el("div", {class: "card"}, el("h3", {}, "Algo falló al armar esta página"), el("div", {class: "nota"}, String(e.message || e)))); }
   console.log(`página ${ST.pag}: ${Math.round(performance.now() - t0)} ms`);
 }
