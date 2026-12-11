@@ -231,6 +231,41 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .ayuda-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px 18px;margin-top:8px;font-size:12.5px;color:#26313f}
 .ayuda-g>div>b{display:block;margin-bottom:2px;color:#1d3a6e}
 @media (max-width:900px){ .esc{grid-template-columns:1fr} .esc .col{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))} .esc .col{order:2} .kbig .cuerpo{grid-template-columns:1fr} }
+
+/* ---- VENTAS (estilos del Tablero Comercial) ---- */
+:root{ --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#9c9c9c; }
+.vbar{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.vvm{display:flex;align-items:center;gap:6px;font-size:11px;margin-left:10px}
+.vvm span{color:var(--ink2);text-transform:uppercase;letter-spacing:.3px}
+.vvm .sw{display:inline-flex;border:1px solid #d5d9e0;border-radius:6px;overflow:hidden}
+.vvm .sw button{border:0;border-radius:0;padding:4px 9px;background:#fff;cursor:pointer;color:var(--ink2)}
+.vvm .sw button.on{background:var(--brand);color:#fff}
+.ventas .vfil{position:static;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}
+.info-pag{margin:0 0 14px;border:2px solid #e8742b;border-radius:10px;background:linear-gradient(90deg,#fff1e4,#fffaf5 60%)}
+.info-pag>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:10px 14px;font-size:14px;color:#7a3e0a}
+.info-pag>summary::-webkit-details-marker{display:none}
+.info-pag>summary::after{content:"▾";margin-left:auto;font-size:16px;color:#e8742b;transition:transform .2s}
+.info-pag[open]>summary::after{transform:rotate(180deg)}
+.info-pag .ico{width:24px;height:24px;border-radius:50%;background:#e8742b;color:#fff;font:700 15px/24px Georgia,serif;text-align:center;flex:none}
+.info-pag .sum-sub{font-size:12px;color:#9a5a26}
+.info-pag .s-ce,.info-pag[open] .s-ab{display:none}
+.info-pag[open] .s-ce{display:inline}
+.info-cuerpo{padding:2px 16px 14px;font-size:13px;color:#2b2f36}
+.info-que{margin:4px 0 10px}
+.info-t{width:100%;border-collapse:collapse;background:#fff;border-radius:6px;overflow:hidden}
+.info-t th{background:#2b2f36;color:#fff;text-align:left;padding:6px 8px;font-size:12px}
+.info-t td{border-top:1px solid #f0e2d5;padding:6px 8px;vertical-align:top}
+.info-t td:first-child{width:20%;color:#7a3e0a}
+.info-tips{margin:10px 0 0 18px;padding:0}
+.info-comun{margin-top:10px;background:#fff;border:1px dashed #f3c79f;border-radius:8px;padding:8px 12px}
+.info-comun ul{margin:4px 0 0 18px;padding:0}
+.info-comun li{margin:3px 0}
+.pop .rapidos{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.pop .rapidos button{border:1px solid #d5d9e0;background:#f7f8fa;border-radius:12px;padding:2px 8px;cursor:pointer;font-size:11px}
+.pop .rapidos button:hover{border-color:var(--brand);color:var(--brand)}
+.f.fper>button{max-width:320px}
+.aviso-per{background:#fff4ea;border:1px solid #f3c79f;color:#7a3e0a;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.card.enpeso h3::before{content:"PESO %";font-size:10px;font-weight:700;color:#fff;background:#e8742b;border-radius:4px;padding:1px 6px;margin-right:6px}
 </style>
 </head>
 <body>
@@ -352,9 +387,9 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 
 // ============================================================================ modelo
 const D = {};
-const ST = (() => { const def = {pag: "abc", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia"};
+const ST = (() => { const def = {pag: "kpi", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -1578,9 +1613,75 @@ PAGINAS.kpi = {t: "KPIs depósito", sinFiltros: true, r() {
   return p;
 }};
 
+// ============================================================================ VENTAS (del Tablero Comercial)
+// El código de las tablas es el del Tablero Comercial (se toma en vivo y se adapta con RECETA_VENTAS) y lee los mismos
+// datos (tablero_docs). Acá solo se cargan los documentos que falten (meses viejos y el diario) y se elige la unidad.
+const VEN = {api: null, cargando: null, error: null};
+const PAG_VENTAS = {v_diario: ["diario", "Avance diario"], v_perf: ["performance", "Performance HL / bulto / pallet"], v_evol: ["evolucion", "Evolución temporal"], v_comp: ["comparacion", "Comparación unidades de negocio"]};
+async function leerPlanificadorV() {
+  const {fs, db} = FB;
+  const doc = async n => { try { return (await fs.getDoc(fs.doc(db, "config", n))).data() || null; } catch (e) { console.warn("config/" + n, e.message); return null; } };
+  const [seg, dv, fer, obj] = await Promise.all([doc("segmentacion_marcas"), doc("dia_valor"), doc("feriados_entrega"), doc("objetivos_ad")]);
+  let vendedores = [];
+  try { vendedores = (await fs.getDocs(fs.collection(db, "vendedores"))).docs.map(d => ({pv: +d.id, ...d.data()})); } catch (e) { console.warn("vendedores", e.message); }
+  return {segmentacion: seg?.filas, diaValor: dv?.excepciones || {}, feriados: fer?.fechas || [], objetivos: obj || {mes: "", filas: []},
+          vendedores: vendedores.map(v => ({pv: v.pv, nombre: v.nombre || v.vendedor || "", sv: v.sv || v.supervisor || ""}))};
+}
+// Receta para adaptar el código del Tablero Comercial al depósito (generada con ventas/build_ventas.py): reemplazos exactos;
+// si el Tablero Comercial cambia y un reemplazo deja de calzar, la pestaña avisa en vez de mostrar algo mal.
+const RECETA_VENTAS = {"ini": "// ============================================================================ CONFIG", "fin": "// ============================================================================ navegación", "cab": "/* Tablero Depósito · pestaña VENTAS.\n   Código del Tablero Comercial (TableroVentas) dentro de una función, con su propio modelo, filtros y tablas.\n   Cambios para el depósito: solo filtros de artículo, sin vendedores/canales/clientes, y todo se puede ver\n   en HL, bultos o pallets (la conversión usa los HL/bulto y bultos/pallet del depósito, con sus ajustes).\n   Generado con ventas/build_ventas.py: no editar a mano. */\nwindow.crearVentasLT = function (HOST) {\n\"use strict\";\nlet UNI = \"hl\", HOST_EL = {}, PAG = \"performance\", RAW = null;\nconst UNI_TXT = () => UNI === \"hl\" ? \"HL\" : UNI === \"bultos\" ? \"bultos\" : \"pallets\";\nconst conClase = (e, c) => { e.classList.add(c); return e; };\nfunction refrescar(refiltrar = false) { if (refiltrar) aplicarFiltros(); HOST.refrescar(); }\n", "pie": "\n\n// ============================================================================ depósito: unidades y armado\nfunction escalarModelo() {\n  for (const a of D.A) {\n    const cv = HOST.conv(a.cod); if (cv) { a.hlBulto = cv.hlB; a.bxp = cv.bxp; }\n    a.fac = UNI === \"hl\" ? 1 : UNI === \"bultos\" ? (a.hlBulto > 0 ? 1 / a.hlBulto : 0) : (a.hlBulto > 0 && a.bxp > 0 ? 1 / (a.hlBulto * a.bxp) : 0);\n  }\n  if (UNI === \"hl\") return;\n  // el diario viene por marca + calibre + UN (no por artículo): se convierte con la relación de ese grupo en las ventas del mes\n  const grupos = {}, glob = new Map();\n  const sumar = (mp, k, h, u) => { const x = mp.get(k) || [0, 0]; x[0] += h; x[1] += u; mp.set(k, x); };\n  for (const [mes, m] of Object.entries(D.M)) {\n    const g = new Map();\n    for (let i = 0; i < m.n; i++) { const a = D.A[m.ai[i]], h = m.hl[i], u = h * a.fac;\n      for (const k of [`${a.marca}|${a.cal}|${a.un}`, `u|${a.un}`, \"*\"]) { sumar(g, k, h, u); sumar(glob, k, h, u); } }\n    grupos[mes] = g;\n    for (let i = 0; i < m.n; i++) m.hl[i] *= D.A[m.ai[i]].fac;\n  }\n  const rel = (mp, k) => { const x = mp && mp.get(k); return x && x[0] > 0 ? x[1] / x[0] : null; };\n  for (const [mes, d] of Object.entries(D.diaMes)) {\n    const g = grupos[mes];\n    const filas = d.filas.map(r => { const un = r[4], k = `${r[2]}|${r[3]}|${un}`;\n      const f = rel(g, k) ?? rel(glob, k) ?? rel(g, `u|${un}`) ?? rel(glob, `u|${un}`) ?? rel(glob, \"*\") ?? 0;\n      return [r[0], r[1], r[2], r[3], r[4], r[5] * f, r[6]]; });\n    D.diaMes[mes] = {...d, filas};\n  }\n}\nfunction construir(u) {\n  UNI = u;\n  armarModelo(RAW.docs); escalarModelo(); prepararPlanificador(RAW.planificador); aplicarMapeos(RAW.mapeos);\n  D.esAdmin = false;\n  MESES = (MESES || []).filter(m => D.M[m]);\n  if (!MESES.length) { MES = D.meses.includes(D.mesActual) ? D.mesActual : D.meses[D.meses.length - 1]; MESES = [MES]; } else MES = MESES[MESES.length - 1];\n  aplicarFiltros();\n}\n// \"HL\" en los textos -> la unidad elegida (salvo lo marcado keep-hl: objetivos y la tabla de distribución)\nfunction textosUnidad(raiz) {\n  if (UNI === \"hl\") return;\n  const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT), cambiar = [];\n  while (w.nextNode()) { const n = w.currentNode; if (/\\bHL\\b/.test(n.nodeValue) && !n.parentElement.closest(\".keep-hl\")) cambiar.push(n); }\n  cambiar.forEach(n => { n.nodeValue = n.nodeValue.replace(/\\bHL\\b/g, UNI_TXT()); });\n}\nfunction render(k) {\n  PAG = k; const pg = PAGINAS[k];\n  const fil = el(\"div\", {class: \"filtros vfil\"}), vm = el(\"div\", {class: \"varmodo vvm hidden\"});\n  HOST_EL = {\"#filtros\": fil, \"#varModo\": vm};\n  const cuerpo = el(\"div\", {class: \"ventas\"});\n  dibujarVarModo();\n  if (!pg.sinFiltros) { dibujarFiltros(); cuerpo.append(fil); }\n  aplicarCruce(null);\n  if (!pg.sinFiltros) { const b = barraCruce(); if (b) cuerpo.append(b); }\n  if (MESES.length > 1 && !pg.sinFiltros && !pg.multi) cuerpo.append(el(\"div\", {class: \"aviso-per\"}, `Esta pestaña trabaja con un solo mes: se muestra ${mesTxtLargo(MES)} (el último del período elegido).`));\n  const info = infoPagina(k); if (info) cuerpo.append(info);\n  cuerpo.append(pg.r(pg.multi && MESES.length > 1 ? MESES : MES));\n  textosUnidad(cuerpo);\n  return {comparaciones: vm, cuerpo};\n}\nreturn {\n  iniciar(raw, u) { RAW = raw; construir(u || \"hl\"); },\n  unidad: () => UNI,\n  setUnidad(u) { if (u !== UNI) construir(u); },\n  render,\n  hoy: () => D.hoy,\n};\n};\n", "ops": [["r", "const $ = s => document.querySelector(s);", "const $ = s => HOST_EL[s] || document.querySelector(s);", 1], ["r", "const fHL = v => v == null || isNaN(v) || Math.abs(v) < 0.05 ? \"\" : nf1.format(v);", "const fHL = v => v == null || isNaN(v) || Math.abs(v) < 0.05 ? \"\" : (UNI === \"bultos\" ? nf0 : nf1).format(v);", 1], ["r", "const SEL = {};", "FILTROS.splice(0, FILTROS.length, ...FILTROS.filter(f => f.src === \"a\"));   // en el depósito solo filtros de artículo\nconst SEL = {};", 1], ["r", "  const c = tablaCCC([], mes, \"ccc\"); const vc = c.vals(c.raiz.acc);\n", "", 1], ["r", "    tile(\"Clientes con compra\", nf0.format(vc[2]), el(\"span\", {}, dif(vc[2] - vc[1], \"vs \" + etqLM(mes)), \" · \", dif(vc[2] - vc[0], \"vs LY\"))),\n", "", 1], ["r", "const T = arbol([\"un\", \"cli\", \"art\"], () => [0, 0, 0]);", "const T = arbol([\"un\", \"marca\", \"art\"], () => [0, 0, 0]);", 1], ["r", "const ar = D.A[a]; const bu = ar.hlBulto ? h / ar.hlBulto : 0;", "const ar = D.A[a]; h = ar.fac ? h / ar.fac : 0; const bu = ar.hlBulto ? h / ar.hlBulto : 0;", 1], ["r", "vacio: acc => !acc[2] && !acc[1], orden: 2, niveles: [\"un\", \"cli\", \"art\"]};", "vacio: acc => !acc[2] && !acc[1], orden: 2, niveles: [\"un\", \"marca\", \"art\"]};", 1], ["g", "  performance: {t: \"Performance HL\"", "  kpis: {t: \"Performance KPIs\"", "  performance: {t: \"Performance\", multi: true, r(mes) {\n    const p = el(\"div\");\n    p.append(el(\"div\", {class: \"tiles\"}, ...tiles(mes).children, ...mixTiles(mes)));\n    const nota = enCurso(mes) ? \"Con el mes en curso, las variaciones comparan la tendencia (proyección al cierre) contra LY y \" + etqLM(mes) + \".\" : \"\";\n    p.append(el(\"div\", {class: \"grid g2\"},\n      tablaC(\"Unidad de negocio · Marca\", \"\", () => tablaHL([\"un\", \"segcz\", \"magr\", \"marca\"], mes), {col1: \"UN / Segmento (cerveza) / Marca agrupada / Marca\", abrirPrimerNivel: true, nota}),\n      tablaC(\"Calibre\", \"\", () => tablaHL([\"cal\"], mes), {col1: \"Calibre\"}),\n    ));\n    p.append(el(\"div\", {style: \"margin-top:14px\"}, tablaC(\"Artículos\", \"\", () => tablaHL([\"un\", \"marca\", \"art\"], mes), {col1: \"UN / Marca / Artículo\", buscar: true})));\n    return p;\n  }},\n"], ["r", "      tablaC(\"Supervisor · Vendedor\", \"HL por mes\", () => tablaEvol([\"sup\", \"vend\"], meses), {col1: \"Supervisor / Vendedor\"}),\n", "", 1], ["r", "      tablaC(\"Canal · Subcanal\", \"HL por mes\", () => tablaEvol([\"canal\", \"sub\"], meses), {col1: \"Canal / Subcanal\"}),\n", "", 1], ["r", "tablaC(\"Distribución: pallets, bultos y HL\", perTxtLargo(mes), () => tablaDistri(mes), {col1: \"UN / Cliente / Artículo\", buscar: true}),", "conClase(tablaC(\"Distribución: pallets, bultos y HL\", perTxtLargo(mes), () => tablaDistri(mes), {col1: \"UN / Marca / Artículo\", buscar: true}), \"keep-hl\"),", 1], ["r", "  p.append(el(\"div\", {class: \"grid g2\"},\n    tablaC(`Comparación canales ${cfg.t}`, sub, () => tablaComp([\"canal\", \"sub\"], meses, u, m), {col1: \"Canal / Subcanal\"}),\n    tablaC(`Comparación calibres ${cfg.t}`, sub, () => tablaComp([\"cal\"], meses, u, m), {col1: \"Calibre\"})));", "  p.append(tablaC(`Comparación calibres ${cfg.t}`, sub, () => tablaComp([\"cal\"], meses, u, m), {col1: \"Calibre\"}));", 1], ["r", "  const tRes = el(\"table\", {class: \"tt resumen\"},", "  if (UNI !== \"hl\") {   // el objetivo existe solo en HL: se muestra en HL y no se calcula avance ni media necesaria en otra unidad\n    filasRes[0] = [\"Objetivo (HL)\", c => c.obj ? (c.s === \"MKTPLACE\" ? fMonto(c.obj) : nf1.format(c.obj)) : el(\"span\", {class: \"nota\"}, \"sin obj.\")];\n    for (const t of [\"Media nec.\", \"Av. vs objetivo\"]) { const i = filasRes.findIndex(x => x[0] === t); if (i >= 0) filasRes.splice(i, 1); }\n  }\n  const tRes = el(\"table\", {class: \"tt resumen\"},", 1], ["r", "el(\"tbody\", {}, ...filasRes.map(([t, f, cls]) => el(\"tr\", {class: cls === \"gris\" ? \"gris\" : \"\"},", "el(\"tbody\", {}, ...filasRes.map(([t, f, cls]) => el(\"tr\", {class: (cls === \"gris\" ? \"gris\" : \"\") + (t.startsWith(\"Objetivo\") ? \" keep-hl\" : \"\")},", 1], ["r", "    el(\"div\", {class: \"tw\", style: \"max-height:none\"}, tRes)", "    UNI !== \"hl\" ? el(\"div\", {class: \"nota keep-hl\"}, `El objetivo está cargado solo en HL: se muestra en HL. El avance contra objetivo y la media necesaria se ven eligiendo HL arriba. Real, tendencia, medias y comparaciones están en ${UNI_TXT()}.`) : null,\n    el(\"div\", {class: \"tw\", style: \"max-height:none\"}, tRes)", 1], ["r", "  performance: {que: \"El volumen (HL) del período contra el año pasado (LY) y el mes/período anterior (LM/PA), abierto por vendedor, marca, canal, calibre y cliente.\",", "  performance: {que: \"El volumen (HL) del período contra el año pasado (LY) y el mes/período anterior (LM/PA), abierto por unidad de negocio, marca, calibre y artículo.\",", 1], ["g", "    tablas: [[\"Supervisor · Vendedor\", \"HL LY, HL LM", "  kpis: {que:", "    tablas: [[\"Tarjetas\", \"HL del período, tendencia, variación contra el año pasado y el período anterior, y el mix (Premium, Core + Value, TOP).\", \"En 5 segundos: si se mueve más o menos volumen que el año pasado y que el mes anterior.\"],\n             [\"Unidad de negocio · Marca\", \"Cerveza → segmento (Value/Core/Premium) → marca agrupada → marca; las otras unidades → marca agrupada → marca.\", \"Qué marcas explican la suba o la caída de volumen que tiene que mover el depósito.\"],\n             [\"Calibre\", \"El volumen por calibre/envase.\", \"Cambios de mix de envases (latas vs retornables, etc.), que cambian el armado de pallets y el espacio.\"],\n             [\"Artículos\", \"Unidad de negocio → marca → artículo, con buscador.\", \"Qué artículo concreto crece o cae: útil para revisar stock, ABC y posiciones.\"]],\n    tips: [\"Clic en una marca y las otras tablas muestran solo esa marca: así ves sus calibres y artículos.\"]},\n"], ["r", "[\"Tablas HL por mes\", \"Supervisor/vendedor, marca, canal y sabor/calibre: una columna por mes.\", \"Tendencias de cada vendedor o marca. En modo Peso: cómo cambió la participación mes a mes.\"],", "[\"Tablas HL por mes\", \"Unidad de negocio/marca y sabor/calibre: una columna por mes.\", \"Tendencias de cada marca o calibre. En modo Peso: cómo cambió la participación mes a mes.\"],", 1], ["r", "[\"Distribución: pallets, bultos y HL\", \"UN → cliente → artículo, en las tres unidades.\", \"Qué se mueve físicamente (útil para logística y cargas).\"]],", "[\"Distribución: pallets, bultos y HL\", \"UN → marca → artículo, siempre en las tres unidades (no cambia con el selector de arriba).\", \"Qué se mueve físicamente: pallets y bultos por marca y artículo.\"]],", 1], ["r", "  comparacion: {que: \"Cada mes contra el mismo mes del año anterior, por marca, canal y calibre (lo que eran las páginas “Comparación CZA” y “Comparación UNG” del Power BI).\",\n    tablas: [[\"Comparación marcas / canales / calibres\",", "  comparacion: {que: \"Cada mes contra el mismo mes del año anterior, por marca y calibre (lo que eran las páginas “Comparación CZA” y “Comparación UNG” del Power BI).\",\n    tablas: [[\"Comparación marcas / calibres\",", 1], ["r", "\"Qué marca o canal viene cayendo varios meses seguidos", "\"Qué marca o calibre viene cayendo varios meses seguidos", 1], ["r", "el vendedor dentro de su supervisor, el supervisor dentro del total; la marca", "la marca", 1], ["r", "  diario: {que: \"El avance del mes día a día, igual que el AD del planificador: cuánto se vendió, cuánto falta para el objetivo y a qué ritmo hay que vender.\",", "  diario: {que: \"El avance del mes día a día, igual que el AD del planificador: cuánto se vendió, cuánto falta para el objetivo y a qué ritmo hay que vender. El objetivo existe solo en HL; con Bultos o Pallets se ven real, tendencia, medias y comparaciones en esa unidad.\",", 1], ["r", "[[\"pct\", \"Var %\"], [\"abs\", \"Var HL\"], [\"ambos\", \"Las dos\"]]", "[[\"pct\", \"Var %\"], [\"abs\", \"Var \" + UNI_TXT()], [\"ambos\", \"Las dos\"]]", 1]]};
+function armarCodigoVentas(html, R) {
+  const i = html.indexOf(R.ini), j = html.indexOf(R.fin);
+  if (i < 0 || j < 0) throw new Error("no encontré el código del Tablero Comercial");
+  let code = html.slice(i, j).replace(/\n$/, "");
+  for (const op of R.ops) {
+    if (op[0] === "r") { const n = code.split(op[1]).length - 1; if (n !== op[3]) throw new Error("cambió el Tablero Comercial y hay que actualizar esta pestaña (" + op[1].slice(0, 50) + "…)"); code = code.split(op[1]).join(op[2]); }
+    else { const a = code.indexOf(op[1]), b = a < 0 ? -1 : code.indexOf(op[2], a); if (a < 0 || b < 0) throw new Error("cambió el Tablero Comercial y hay que actualizar esta pestaña (" + op[1].slice(0, 50) + "…)"); code = code.slice(0, a) + op[3] + code.slice(b); }
+  }
+  return R.cab + code + R.pie;
+}
+function cargarVentas() {
+  if (VEN.cargando) return VEN.cargando;
+  VEN.error = null;
+  return VEN.cargando = (async () => {
+    if (!window.crearVentasLT) {
+      // el código de las tablas se toma en vivo del Tablero Comercial (misma web) y se adapta con RECETA_VENTAS
+      const html = await (await fetch("../TableroVentas/?v=" + Date.now(), {cache: "no-store"})).text();
+      new Function(armarCodigoVentas(html, RECETA_VENTAS))();
+    }
+    const docs = {...D.docs};
+    if (FB && D.metaFB?.docs) {
+      const {fs, db} = FB, falta = Object.keys(D.metaFB.docs).filter(n => !docs[n]);
+      await Promise.all(falta.map(async n => {
+        const ver = D.metaFB.docs[n], cache = await idb.get(n);
+        if (cache && cache.version === ver) { docs[n] = cache.data; return; }
+        const snap = await fs.getDocs(fs.collection(db, COL_DATOS, n, "partes"));
+        const data = await desdeB64(snap.docs.map(d => [+d.id, d.data().data]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join(""));
+        docs[n] = data; await idb.set(n, {version: ver, data});
+      }));
+    }
+    const planificador = FB ? await leerPlanificadorV() : null;
+    const api = window.crearVentasLT({refrescar: () => refrescar(), conv: cod => { const i = D.artIdx.get(cod), a = i == null ? null : D.A[i]; return a ? {hlB: a.hlB, bxp: a.bxp} : null; }});
+    api.iniciar({docs, planificador, mapeos: D.mapeosRaw}, ST.vUni || "hl");
+    VEN.api = api;
+  })().catch(e => { VEN.error = e.message || String(e); console.error(e); }).finally(() => { VEN.cargando = null; });
+}
+function paginaVentas(k) {
+  const p = el("div");
+  if (!VEN.api && !VEN.error) { cargarVentas().then(() => { if (PAG_VENTAS[ST.pag]) refrescar(); }); p.append(el("div", {class: "card"}, el("h3", {}, "Cargando las ventas del Tablero Comercial…"), el("div", {class: "nota"}, "La primera vez tarda unos segundos (trae los meses anteriores y el avance diario)."))); return p; }
+  if (VEN.error && !VEN.api) { p.append(el("div", {class: "card"}, el("h3", {}, "No pude cargar las ventas"), el("div", {class: "nota"}, VEN.error), el("button", {class: "btn", onclick: () => { VEN.error = null; refrescar(); }}, "Reintentar"))); return p; }
+  const {comparaciones, cuerpo} = VEN.api.render(PAG_VENTAS[k][0]);
+  const u = VEN.api.unidad();
+  p.append(el("div", {class: "ctrl vbar"}, el("b", {class: "lb"}, "Unidad"),
+    seg([["hl", "HL"], ["bultos", "Bultos"], ["pallets", "Pallets"]], u, x => { ST.vUni = x; VEN.api.setUnidad(x); }), comparaciones,
+    el("span", {class: "nota", style: "margin:0"}, u === "hl" ? "Volumen en hectolitros." : `En ${u}: cada artículo se convierte con sus HL por bulto${u === "pallets" ? " y bultos por pallet" : ""} (los mismos del ABC, con los ajustes de ⚙ Ajustes).`)), cuerpo);
+  return p;
+}
+for (const [k, [, t]] of Object.entries(PAG_VENTAS)) PAGINAS[k] = {t, sinFiltros: true, r() { return paginaVentas(k); }};
+
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
-const GRUPOS = [{t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "KPIs depósito", ks: ["kpi"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
@@ -1595,7 +1696,7 @@ function subBarra() {
   return el("div", {class: "ctrl", style: "margin-bottom:10px"}, seg(g.ks.map(k => [k, PAGINAS[k].t]), ST.pag, k => { ST.pag = k; }));
 }
 function refrescar() {
-  if (!PAGINAS[ST.pag] || (PAGINAS[ST.pag].soloAdmin && !D.esAdmin)) ST.pag = "abc";
+  if (!PAGINAS[ST.pag] || (PAGINAS[ST.pag].soloAdmin && !D.esAdmin)) ST.pag = "kpi";
   dibujarTabs(); dibujarFiltros();
   $("#filtros").classList.toggle("hidden", !!PAGINAS[ST.pag].sinFiltros);
   const main = $("#main"); main.innerHTML = "";
@@ -1606,6 +1707,7 @@ function refrescar() {
 }
 function iniciar(docs, extra) {
   armarModelo(docs, extra);
+  D.docs = docs; D.mapeosRaw = extra.mapeos || null;
   D.esAdmin = !!extra.esAdmin; D.usuarios = extra.usuarios || null; D.metaFB = extra.meta || null;
   calcMovidos(); aplicarFiltros();
   const dsem = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(D.hoy + "T12:00:00").getDay()];
