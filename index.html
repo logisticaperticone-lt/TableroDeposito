@@ -266,6 +266,10 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .f.fper>button{max-width:320px}
 .aviso-per{background:#fff4ea;border:1px solid #f3c79f;color:#7a3e0a;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px}
 .card.enpeso h3::before{content:"PESO %";font-size:10px;font-weight:700;color:#fff;background:#e8742b;border-radius:4px;padding:1px 6px;margin-right:6px}
+
+/* ---- notas por página ---- */
+.nota-pag{border:1px solid;border-left-width:5px;border-radius:8px;padding:9px 12px;margin-bottom:12px;font-size:13px}
+.nota-pag.edit{background:#fff;border-color:var(--accent);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -1679,6 +1683,37 @@ function paginaVentas(k) {
 }
 for (const [k, [, t]] of Object.entries(PAG_VENTAS)) PAGINAS[k] = {t, sinFiltros: true, r() { return paginaVentas(k); }};
 
+// ============================================================================ notas por página
+// Un cartel arriba de cada página, escrito a mano por un admin (ej. "En prueba: los datos todavía no están bien").
+// Se guarda en deposito_config/notas y lo ven todos los usuarios.
+const NOTA_TIPOS = {prueba: ["🧪 En prueba", "#fff6db", "#f2d27a", "#6b5000"], nousar: ["⛔ Todavía no usar", "#fde2e2", "#f0b4b4", "#9b1c1c"], info: ["ℹ️ Aviso", "#eef5fe", "#b9d6fb", "#1d4ed8"], ok: ["✅ Lista", "#dff3e8", "#9fd6b6", "#11663a"]};
+let NOTA_EDIT = null;
+function notaPagina(k) {
+  const n = (D.notas || {})[k], adm = D.esAdmin;
+  if (NOTA_EDIT === k && adm) {
+    const tipo = el("select", {class: "inp", style: "min-width:0"}, ...Object.entries(NOTA_TIPOS).map(([v, x]) => el("option", {value: v}, x[0])));
+    tipo.value = n?.tipo || "prueba";
+    const txt = el("textarea", {class: "inp", rows: "3", style: "width:100%;margin:6px 0;font:inherit", placeholder: "Ej.: Página en prueba: los datos de devoluciones todavía no están completos. No usar para decidir hasta nuevo aviso."});
+    txt.value = n?.txt || "";
+    const guardar = async datos => { const nuevas = {...(D.notas || {})}; if (datos) nuevas[k] = datos; else delete nuevas[k];
+      if (await guardarCfg("notas", {n: nuevas}, datos ? "Nota guardada: ya la ven todos." : "Nota borrada.")) { D.notas = nuevas; NOTA_EDIT = null; refrescar(); } };
+    return el("div", {class: "nota-pag edit"}, el("b", {}, "Nota de esta página"), el("span", {class: "mini"}, ` · ${PAGINAS[k]?.t || k} · la ven todos los usuarios`),
+      el("div", {style: "margin-top:6px"}, tipo), txt,
+      el("div", {style: "display:flex;gap:6px"}, el("button", {class: "btn prim", onclick: () => { const v = txt.value.trim(); if (!v) return mostrarAviso("Escribí el texto de la nota (o tocá Borrar).", "warn");
+          guardar({tipo: tipo.value, txt: v, por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}); }}, "Guardar"),
+        n ? el("button", {class: "btn", onclick: () => guardar(null)}, "Borrar nota") : "",
+        el("button", {class: "btn", onclick: () => { NOTA_EDIT = null; refrescar(); }}, "Cancelar")));
+  }
+  if (!n) return adm ? el("div", {style: "margin:-4px 0 8px"}, el("button", {class: "limpiar", style: "font-size:12px", onclick: () => { NOTA_EDIT = k; refrescar(); }}, "＋ Agregar una nota a esta página")) : null;
+  const [tt, bg, bd, col] = NOTA_TIPOS[n.tipo] || NOTA_TIPOS.info;
+  return el("div", {class: "nota-pag", style: `background:${bg};border-color:${bd};color:${col}`},
+    el("div", {style: "display:flex;gap:10px;align-items:flex-start"},
+      el("b", {style: "white-space:nowrap"}, tt),
+      el("div", {style: "flex:1;white-space:pre-wrap;color:#1f2328"}, n.txt),
+      adm ? el("button", {class: "btn", onclick: () => { NOTA_EDIT = k; refrescar(); }}, "Editar") : ""),
+    el("div", {class: "mini", style: "margin-top:4px;color:inherit;opacity:.8"}, [n.por ? "Escrita por " + n.por.split("@")[0] : "", n.fecha ? fechaCorta(n.fecha.slice(0, 10)) : ""].filter(Boolean).join(" · ")));
+}
+
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
 const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
@@ -1701,13 +1736,13 @@ function refrescar() {
   $("#filtros").classList.toggle("hidden", !!PAGINAS[ST.pag].sinFiltros);
   const main = $("#main"); main.innerHTML = "";
   const t0 = performance.now();
-  try { const sb = subBarra(); if (sb) main.append(sb); main.append(PAGINAS[ST.pag].r()); }
+  try { const sb = subBarra(); if (sb) main.append(sb); const np = notaPagina(ST.pag); if (np) main.append(np); main.append(PAGINAS[ST.pag].r()); }
   catch (e) { console.error(e); main.append(el("div", {class: "card"}, el("h3", {}, "Algo falló al armar esta página"), el("div", {class: "nota"}, String(e.message || e)))); }
   console.log(`página ${ST.pag}: ${Math.round(performance.now() - t0)} ms`);
 }
 function iniciar(docs, extra) {
   armarModelo(docs, extra);
-  D.docs = docs; D.mapeosRaw = extra.mapeos || null;
+  D.docs = docs; D.mapeosRaw = extra.mapeos || null; D.notas = (extra.notas && extra.notas.n) || {};
   D.esAdmin = !!extra.esAdmin; D.usuarios = extra.usuarios || null; D.metaFB = extra.meta || null;
   calcMovidos(); aplicarFiltros();
   const dsem = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(D.hoy + "T12:00:00").getDay()];
@@ -1750,12 +1785,12 @@ async function cargarDesdeFirebase() {
     $("#cargando").textContent = `Cargando datos… ${++i}/${nombres.length}`;
   }));
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
-  const [mapeos, usuarios, ajustes, metaDep, pub] = await Promise.all([get("tablero_config", "mapeos"), get(COL_CFG, "usuarios"), get(COL_CFG, "ajustes"), get(COL_DEP, "meta"), get(COL_PUB, "abc_vigente")]);
+  const [mapeos, usuarios, ajustes, metaDep, pub, notas] = await Promise.all([get("tablero_config", "mapeos"), get(COL_CFG, "usuarios"), get(COL_CFG, "ajustes"), get(COL_DEP, "meta"), get(COL_PUB, "abc_vigente"), get(COL_CFG, "notas")]);
   if (pub) { const {json, ...cab} = pub; PUB.doc = cab; }
   let dep = [];
   if (metaDep?.meses) dep = (await Promise.all(Object.keys(metaDep.meses).filter(m => m >= desde).map(m => get(COL_DEP, "m_" + m)))).filter(Boolean);
   const yo = (FB.a.currentUser?.email || "").toLowerCase();
-  iniciar(docs, {mapeos, usuarios, ajustes, dep, meta, esAdmin: yo === SUPERADMIN || (usuarios?.admins || []).includes(yo)});
+  iniciar(docs, {mapeos, usuarios, ajustes, dep, meta, notas, esAdmin: yo === SUPERADMIN || (usuarios?.admins || []).includes(yo)});
 }
 async function leerArchivo(url) {      // ?archivo=URL : datos de prueba (docs + mapeos + ajustes + dep)
   $("#cargando").classList.remove("hidden");
