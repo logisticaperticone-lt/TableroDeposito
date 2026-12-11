@@ -181,6 +181,56 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .tt tr.grp td{background:#eef0f3;font-weight:700}
 .tt tr.grp td:first-child{cursor:pointer}
 .mini{font-size:11px;color:var(--ink2);font-weight:400}
+
+/* ---- KPIs depósito ---- */
+.kcard{margin-bottom:14px}
+.kcab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.kgraf{position:relative;width:100%;margin-top:4px}
+.kgraf svg{display:block;overflow:visible}
+.kgraf .gr{stroke:#edf0f3}
+.kgraf .ax{font-size:11px;fill:#8b94a1;font-variant-numeric:tabular-nums}
+.kgraf .vl{font-size:11px;fill:#3a4250;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi-tip{position:fixed;z-index:200;display:none;pointer-events:none;background:#1f2328;color:#fff;border-radius:8px;padding:8px 11px;font-size:12px;box-shadow:0 8px 22px rgba(0,0,0,.25);max-width:320px}
+.kpi-tip .s{color:#b9c0ca;font-size:11px}
+.kpi-tip table{border-collapse:collapse;margin-top:4px;width:100%}
+.kpi-tip td{padding:1px 0;vertical-align:top}
+.kpi-tip td:last-child{text-align:right;padding-left:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi-tip td.ok{color:#6ee7a5} .kpi-tip td.no{color:#ff9b9b}
+.ktab td.num{font-variant-numeric:tabular-nums}
+.ktab th.on{background:#3a3f48;box-shadow:inset 0 -3px 0 var(--accent)}
+.ktab td.on{background:#fffaf4}
+.ktab td.vac{color:#c3c8cf}
+.ktab td.resp{color:var(--ink2);font-size:12px;white-space:nowrap}
+.ktab .pill{display:inline-block;min-width:44px;padding:1px 7px;border-radius:10px;font-variant-numeric:tabular-nums;background:none;color:inherit;font-size:12.5px;margin:0}
+.ktab .pill.ok{background:#e3f4ea;color:#11663a} .ktab .pill.no{background:#fbe5e5;color:#9b1c1c}
+.ksec{margin:18px 0 8px}
+.esc{display:grid;grid-template-columns:minmax(220px,280px) 1fr;gap:12px;align-items:stretch}
+.esc .col{display:flex;flex-direction:column;gap:10px}
+.abajo{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
+.kmini{background:var(--surface);border:1px solid var(--line);border-left:4px solid #c9ced6;border-radius:var(--r);padding:8px 11px;cursor:grab;user-select:none;transition:box-shadow .15s,transform .15s}
+.kmini:hover{box-shadow:0 4px 14px rgba(0,0,0,.08);transform:translateY(-1px)}
+.kmini.arr{opacity:.45}
+.kmini .t{font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:var(--ink2);font-weight:600}
+.kmini .fila{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.kmini .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.kmini .d{font-size:11px;color:var(--ink2)}
+.kbig{background:var(--surface);border:1px solid var(--line);border-top:4px solid #c9ced6;border-radius:var(--r);padding:12px 16px;min-width:0;transition:box-shadow .15s}
+.kbig.sobre{box-shadow:0 0 0 3px var(--accent)}
+.kbig .cab{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.kbig .cab .t{font-size:15px;font-weight:700}
+.kbig .s{font-size:12px;color:var(--ink2);margin-top:2px}
+.kbig .cuerpo{display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:16px;margin-top:8px}
+.kbig .izq .v{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kbig .sem{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px}
+.kbig .sem.ok{background:#e3f4ea;color:#11663a} .kbig .sem.no{background:#fbe5e5;color:#9b1c1c}
+.kbig .stats{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}
+.kbig .st .t{font-size:10.5px;color:var(--ink2);text-transform:uppercase;letter-spacing:.3px}
+.kbig .st .v{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.ayuda{background:#eef5fe;border:1px solid #b9d6fb;border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.ayuda summary{cursor:pointer;font-weight:700;color:#1d4ed8}
+.ayuda-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px 18px;margin-top:8px;font-size:12.5px;color:#26313f}
+.ayuda-g>div>b{display:block;margin-bottom:2px;color:#1d3a6e}
+@media (max-width:900px){ .esc{grid-template-columns:1fr} .esc .col{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))} .esc .col{order:2} .kbig .cuerpo{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -304,7 +354,7 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 const D = {};
 const ST = (() => { const def = {pag: "abc", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiPer: ST.kpiPer, kpiSel: ST.kpiSel})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -1273,120 +1323,258 @@ function kpiResumen(c, filas) {
   const ok = xs.map(x => kpiCumple(c, x)).filter(x => x != null);
   return {n: xs.length, tot, prom, val: c.suma ? tot : prom, ult: xs[xs.length - 1], max: Math.max(...xs), min: Math.min(...xs), okN: ok.filter(Boolean).length, okT: ok.length, sem: kpiCumple(c, prom)};
 }
-function kpiPeriodo() {
-  const F = KPI.filas, ult = F.length ? F[F.length - 1].f : new Date().toISOString().slice(0, 10), per = ST.kpiPer || "mes:" + ult.slice(0, 7);
-  const menos = (iso, d) => { const x = new Date(iso + "T12:00:00"); x.setDate(x.getDate() - d); return x.toISOString().slice(0, 10); };
-  if (per === "30d") { const d = menos(ult, 29); return {t: "últimos 30 días", filas: F.filter(x => x.f >= d), prev: F.filter(x => x.f >= menos(ult, 59) && x.f < d), prevT: "30 días anteriores"}; }
-  if (per === "anio") { const y = ult.slice(0, 4); return {t: "año " + y, filas: F.filter(x => x.f.startsWith(y)), prev: [], prevT: ""}; }
-  const m = per.slice(4), pm = sumarMes(m, -1);
-  return {t: mesTxtLargo(m), filas: F.filter(x => x.f.startsWith(m)), prev: F.filter(x => x.f.startsWith(pm)), prevT: mesTxtLargo(pm), mes: m};
-}
-function svgLinea(pts, c, {w = 900, h = 220, obj = c.obj, mini = false} = {}) {
-  if (!pts.length) return "";
-  const pad = mini ? 2 : 34, ys = pts.map(p => p.y).concat(obj != null && !mini ? [obj] : []);
-  let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; } const rg = hi - lo; lo -= rg * .08; hi += rg * .08;
-  const X = i => pad + (pts.length === 1 ? (w - 2 * pad) / 2 : i * (w - 2 * pad - (mini ? 0 : 0)) / (pts.length - 1)), Y = v => (mini ? 2 : 10) + (h - (mini ? 4 : 34)) * (1 - (v - lo) / (hi - lo));
-  const d = pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.y).toFixed(1)).join("");
-  let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px">`;
-  if (!mini) { for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); s += `<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" stroke="#eef0f3"/><text x="${pad - 4}" y="${y + 3}" font-size="10" text-anchor="end" fill="#8a9099">${kpiFmt(c, v)}</text>`; }
-    const paso = Math.max(1, Math.ceil(pts.length / 12)); pts.forEach((p, i) => { if (i % paso === 0) s += `<text x="${X(i)}" y="${h - 6}" font-size="10" text-anchor="middle" fill="#8a9099">${p.l}</text>`; }); }
-  if (obj != null) s += `<line x1="${pad}" x2="${w - pad}" y1="${Y(obj)}" y2="${Y(obj)}" stroke="#d64545" stroke-dasharray="5 4" stroke-width="${mini ? 1 : 1.5}"/>`;
-  s += `<path d="${d}" fill="none" stroke="var(--brand)" stroke-width="${mini ? 1.5 : 2}"/>`;
-  if (!mini && pts.length > 6) { const ma = pts.map((p, i) => { const v = pts.slice(Math.max(0, i - 6), i + 1).map(q => q.y); return v.reduce((a, b) => a + b, 0) / v.length; });
-    s += `<path d="${ma.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("")}" fill="none" stroke="#f47230" stroke-width="2" opacity=".85"/>`; }
-  if (!mini) pts.forEach((p, i) => { const okk = kpiCumple(c, p.y); s += `<circle cx="${X(i)}" cy="${Y(p.y)}" r="3" fill="${okk == null ? "var(--brand)" : okk ? "#11a35a" : "#d64545"}"><title>${p.t}: ${kpiFmt({...c, suma: false}, p.y)}</title></circle>`; });
-  return s + "</svg>";
-}
-function svgBarras(bars, c, {w = 900, h = 200} = {}) {
-  if (!bars.length) return "";
-  const pad = 34, vals = bars.map(b => b.y).concat(c.obj != null ? [c.obj] : []), hi = Math.max(...vals, 0) * 1.1 || 1, lo = Math.min(0, ...vals);
-  const bw = (w - 2 * pad) / bars.length, Y = v => 10 + (h - 34) * (1 - (v - lo) / (hi - lo));
-  let s = `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px">`;
-  bars.forEach((b, i) => { const ok = kpiCumple(c, b.yc ?? b.y), x = pad + i * bw + bw * .15;
-    s += `<rect x="${x}" y="${Math.min(Y(b.y), Y(0))}" width="${bw * .7}" height="${Math.abs(Y(0) - Y(b.y))}" rx="3" fill="${ok == null ? "var(--brand)" : ok ? "#2fae6b" : "#d96565"}"><title>${b.t}: ${kpiFmt(c, b.y)}</title></rect><text x="${x + bw * .35}" y="${Y(b.y) - 4}" font-size="10" text-anchor="middle" fill="#444">${kpiFmt(c, b.y)}</text><text x="${x + bw * .35}" y="${h - 6}" font-size="10.5" text-anchor="middle" fill="#666">${b.l}</text>`; });
-  if (c.obj != null && !c.suma) s += `<line x1="${pad}" x2="${w - pad}" y1="${Y(c.obj)}" y2="${Y(c.obj)}" stroke="#d64545" stroke-dasharray="5 4" stroke-width="1.5"/>`;
-  return s + "</svg>";
-}
+// ---- formato corto para ejes y textos chicos
+const kpiCorto = (it, v) => { if (v == null || !isFinite(v)) return "–"; if (it.pct) return nf0.format(v * 100) + "%";
+  const a = Math.abs(v); if (a >= 1e6) return nf1.format(v / 1e6) + " M"; if (a >= 1e4) return nf0.format(v / 1e3) + " mil"; if (a >= 100 || Number.isInteger(v)) return nf0.format(v); return nf1.format(v); };
+const fDia = iso => `${DIAS_SEM[new Date(iso + "T12:00:00").getDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const DIAS_SEM = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+// ---- meses elegidos (filtro con casillas + Aplicar, como el del tablero comercial)
+function kpiMesesSel() {
+  const ms = [...new Set(KPI.filas.map(x => x.f.slice(0, 7)))];
+  let sel = (ST.kpiMeses || []).filter(m => ms.includes(m));
+  if (!sel.length) sel = ms.slice(-1);
+  return {todos: ms, sel: sel.sort()};
+}
+function kpiPeriodo() {
+  const {todos, sel} = kpiMesesSel(), F = KPI.filas;
+  const i = todos.indexOf(sel[0]), prevM = i > 0 ? todos.slice(Math.max(0, i - sel.length), i) : [];
+  const txt = ms => ms.length === 1 ? mesTxtLargo(ms[0]) : ms.length === todos.length && ms.length > 1 ? "todo el período cargado" : rangoTxt(ms) + (ms.length > 1 ? ` (${ms.length} meses)` : "");
+  return {sel, todos, t: txt(sel), filas: F.filter(x => sel.includes(x.f.slice(0, 7))), prev: F.filter(x => prevM.includes(x.f.slice(0, 7))), prevT: prevM.length ? txt(prevM) : ""};
+}
+function filtroMeses(P) {
+  const wrap = el("div", {class: "f" + (P.sel.length ? " activo" : "")});
+  const abrir = () => {
+    cerrarPop(); const cur = new Set(P.sel), lista = el("div", {class: "lista"});
+    const pintar = () => { lista.innerHTML = ""; [...P.todos].reverse().forEach(m => { const cb = el("input", {type: "checkbox"}); cb.checked = cur.has(m); cb.onchange = () => cb.checked ? cur.add(m) : cur.delete(m); lista.append(el("label", {}, cb, mesTxtLargo(m))); }); };
+    const at = (t, f) => el("button", {class: "btn", onclick: () => { cur.clear(); f().forEach(m => cur.add(m)); pintar(); }}, t);
+    const pop = el("div", {class: "pop", onclick: e => e.stopPropagation()},
+      el("div", {style: "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px"}, at("Último mes", () => P.todos.slice(-1)), at("Últimos 3", () => P.todos.slice(-3)), at("Últimos 6", () => P.todos.slice(-6)), at("Todo", () => P.todos)),
+      lista, el("div", {class: "acc"}, el("button", {onclick: () => { cur.clear(); pintar(); }}, "Ninguno"), el("button", {onclick: cerrarPop}, "Cancelar"),
+        el("button", {style: "background:var(--brand);color:#fff;border-color:var(--brand)", onclick: () => { ST.kpiMeses = [...cur].sort(); guardarEstado(); cerrarPop(); refrescar(); }}, "Aplicar")));
+    wrap.append(pop); popAbierto = pop; pintar(); };
+  wrap.append(el("button", {onclick: e => { e.stopPropagation(); popAbierto && wrap.contains(popAbierto) ? cerrarPop() : abrir(); }}, el("b", {}, "Período"), P.t));
+  return wrap;
+}
+// ---- "ítems": cada indicador de la planilla y cada cruce, con la misma forma para dibujarlos igual
+function itemKPI(c) {
+  return {id: "k:" + c.n, n: c.n, pct: c.pct, suma: c.suma, obj: c.obj, cond: c.cond, resp: c.resp, ult: c.ult, objTxt: kpiObjTxt(c),
+    fmt: v => kpiFmt(c, v), fmtDia: v => kpiFmt({...c, suma: false}, v), cumple: v => kpiCumple(c, v),
+    dias: fl => fl.filter(x => c.n in x.v).map(x => ({f: x.f, y: x.v[c.n]})),
+    res: fl => { const r = kpiResumen(c, fl); return r && {...r, valMes: r.val, cumpleMes: r.sem}; },
+    nota: c.suma ? "total del período (cantidad); por día se muestra el valor cargado" : "promedio de los días cargados"};
+}
+function itemsCruce() {
+  const s = (n, fl) => fl.filter(x => n in x.v).reduce((a, x) => a + x.v[n], 0), am = (a, b, fl) => fl.filter(x => a in x.v && b in x.v);
+  const mk = (o) => ({cumple: () => null, obj: null, objTxt: "", fmtDia: o.fmt, ...o,
+    res: fl => { const ds = o.dias(fl); if (!ds.length) return null; const ys = ds.map(d => d.y), v = o.val(fl);
+      return {n: ds.length, val: v, valMes: v, prom: ys.reduce((a, b) => a + b, 0) / ys.length, max: Math.max(...ys), min: Math.min(...ys), okN: 0, okT: 0, sem: null, ...(o.extra ? o.extra(fl) : {})}; }});
+  const L = [
+    mk({id: "c:err", n: "Errores cada 1.000 bultos", fmt: v => v == null ? "–" : nf2.format(v), nota: "errores de picking ÷ bultos pickeados × 1.000 (solo días con los dos datos). Menos es mejor.",
+      dias: fl => am("Errores Picking", "Bultos Pickeados", fl).filter(x => x.v["Bultos Pickeados"] > 0).map(x => ({f: x.f, y: x.v["Errores Picking"] / x.v["Bultos Pickeados"] * 1000})),
+      val: fl => { const a = am("Errores Picking", "Bultos Pickeados", fl), b = s("Bultos Pickeados", a); return b ? s("Errores Picking", a) / b * 1000 : null; },
+      extra: fl => { const a = am("Errores Picking", "Bultos Pickeados", fl); return {det: `${fInt(s("Errores Picking", a))} errores en ${fInt(s("Bultos Pickeados", a))} bultos`}; }}),
+    mk({id: "c:dias", n: "Días operados y bultos por día", fmt: v => v == null ? "–" : fInt(v), nota: "días con bultos pickeados; el gráfico muestra los bultos de cada día.",
+      dias: fl => fl.filter(x => x.v["Bultos Pickeados"] > 0).map(x => ({f: x.f, y: x.v["Bultos Pickeados"]})),
+      val: fl => fl.filter(x => x.v["Bultos Pickeados"] > 0).length,
+      extra: fl => { const a = fl.filter(x => x.v["Bultos Pickeados"] > 0); return {det: `prom. ${fInt(s("Bultos Pickeados", a) / (a.length || 1))} bultos por día operado`}; }}),
+    mk({id: "c:clas", n: "Clasificado vs. pendiente", pct: true, fmt: v => v == null ? "–" : fPct(v), nota: "pallets clasificados ÷ pallets por clasificar, de los días con los dos datos. Más es mejor.",
+      dias: fl => am("Pallets por Clasificar", "Pallets Clasificados", fl).filter(x => x.v["Pallets por Clasificar"] > 0).map(x => ({f: x.f, y: x.v["Pallets Clasificados"] / x.v["Pallets por Clasificar"]})),
+      val: fl => { const a = am("Pallets por Clasificar", "Pallets Clasificados", fl), b = s("Pallets por Clasificar", a); return b ? s("Pallets Clasificados", a) / b : null; },
+      extra: fl => { const a = am("Pallets por Clasificar", "Pallets Clasificados", fl); return {det: `${fInt(s("Pallets Clasificados", a))} clasificados sobre ${fInt(s("Pallets por Clasificar", a))} por clasificar`}; }}),
+    mk({id: "c:rot", n: "Rotura total (almacén + entrega)", fmt: v => v == null ? "–" : nf1.format(v), nota: "suma de Rotura Almacén y Rotura Entrega. Menos es mejor.",
+      dias: fl => fl.filter(x => "Rotura Almacen" in x.v || "Rotura Entrega" in x.v).map(x => ({f: x.f, y: (x.v["Rotura Almacen"] || 0) + (x.v["Rotura Entrega"] || 0)})),
+      val: fl => s("Rotura Almacen", fl) + s("Rotura Entrega", fl),
+      extra: fl => ({det: `almacén ${nf1.format(s("Rotura Almacen", fl))} · entrega ${nf1.format(s("Rotura Entrega", fl))}`})}),
+    mk({id: "c:int", n: "Interplantas", fmt: v => v == null ? "–" : fInt(v), nota: "cantidad de interplantas recibidas y sus accidentes.",
+      dias: fl => fl.filter(x => "Cantidad Interplantas" in x.v).map(x => ({f: x.f, y: x.v["Cantidad Interplantas"]})),
+      val: fl => s("Cantidad Interplantas", fl),
+      extra: fl => ({det: `accidentes reportados ${fInt(s("Accidente Interplanta Reportado", fl))} · no reportados ${fInt(s("Accidente Interplanta no reportado", fl))}`})})];
+  return L;
+}
+// ---- tooltip flotante
+const kpiTip = (() => { let d = null; return {
+  show(html, e) { if (!d) { d = el("div", {class: "kpi-tip"}); document.body.append(d); } d.innerHTML = html; d.style.display = "block";
+    const w = d.offsetWidth, h = d.offsetHeight; let x = e.clientX + 14, y = e.clientY + 14; if (x + w > innerWidth - 8) x = e.clientX - w - 14; if (y + h > innerHeight - 8) y = e.clientY - h - 14; d.style.left = x + "px"; d.style.top = y + "px"; },
+  hide() { if (d) d.style.display = "none"; }}; })();
+const tipFila = (a, b, cls = "") => `<tr><td>${a}</td><td class="${cls}">${b}</td></tr>`;
+// ---- gráfico (se dibuja al ancho real del contenedor, así los textos no se deforman)
+function grafico(it, P, modo, alto = 240) {
+  const box = el("div", {class: "kgraf", style: `height:${alto}px`});
+  let pts;
+  if (modo === "mes") {
+    const anio = P.sel[P.sel.length - 1].slice(0, 4), ms = P.todos.filter(m => m.startsWith(anio) || P.sel.includes(m));
+    pts = ms.map((m, i) => { const fl = KPI.filas.filter(x => x.f.startsWith(m)), r = it.res(fl); if (!r || r.valMes == null) return null;
+      const pr = i > 0 ? it.res(KPI.filas.filter(x => x.f.startsWith(ms[i - 1]))) : null;
+      return {k: m, y: r.valMes, l: MESES_TXT[+m.slice(5)], on: P.sel.includes(m), ok: r.cumpleMes ?? null, r, pr}; }).filter(Boolean);
+  } else {
+    const ds = it.dias(P.filas);
+    pts = ds.map((d, i) => { const v7 = ds.slice(Math.max(0, i - 6), i + 1).map(q => q.y); return {k: d.f, y: d.y, l: d.f.slice(8, 10) + "/" + d.f.slice(5, 7), ok: it.cumple(d.y), m7: v7.reduce((a, b) => a + b, 0) / v7.length, prevY: i ? ds[i - 1].y : null}; });
+  }
+  if (!pts.length) { box.append(el("div", {class: "nota", style: "padding:40px;text-align:center"}, "Sin datos para mostrar en este período.")); return box; }
+  const dibujar = () => {
+    const W = Math.max(280, box.clientWidth), H = alto, L = 52, R = 14, T = 14, B = 26;
+    const ys = pts.map(p => p.y).concat(it.obj != null && !(modo === "mes" && it.suma) ? [it.obj] : []).concat(modo === "mes" ? [0] : []);
+    let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; } const pad = (hi - lo) * .1; hi += pad; if (modo !== "mes") lo -= pad;
+    const X = i => modo === "mes" ? L + (i + .5) * (W - L - R) / pts.length : L + (pts.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (pts.length - 1));
+    const Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="gr"/><text x="${L - 8}" y="${y + 3.5}" class="ax" text-anchor="end">${kpiCorto(it, v)}</text>`; }
+    const paso = Math.max(1, Math.ceil(pts.length / Math.max(4, Math.floor((W - L - R) / 56))));
+    pts.forEach((p, i) => { if (i % paso === 0 || i === pts.length - 1 && modo === "mes") s += `<text x="${X(i)}" y="${H - 8}" class="ax" text-anchor="middle">${p.l}</text>`; });
+    const conObj = it.obj != null && !(modo === "mes" && it.suma);
+    if (conObj) { const yo = Y(it.obj), bueno = /mayor/.test(it.cond) ? [T, yo] : /menor/.test(it.cond) ? [yo, H - B] : null;
+      if (bueno) s += `<rect x="${L}" y="${bueno[0]}" width="${W - L - R}" height="${Math.max(0, bueno[1] - bueno[0])}" fill="#2fae6b" opacity=".06"/>`;
+      s += `<line x1="${L}" x2="${W - R}" y1="${yo}" y2="${yo}" stroke="#d64545" stroke-dasharray="6 4" stroke-width="1.3"/><text x="${W - R}" y="${yo - 5}" class="ax" text-anchor="end" fill="#d64545">objetivo ${it.objTxt}</text>`; }
+    if (modo === "mes") { const bw = Math.min(54, (W - L - R) / pts.length * .62);
+      pts.forEach((p, i) => { const c = p.ok == null ? "#5b6472" : p.ok ? "#2fae6b" : "#d96565";
+        s += `<rect x="${X(i) - bw / 2}" y="${Y(Math.max(p.y, 0))}" width="${bw}" height="${Math.abs(Y(0) - Y(p.y))}" rx="4" fill="${c}" opacity="${p.on ? 1 : .35}"/><text x="${X(i)}" y="${Y(Math.max(p.y, 0)) - 6}" class="vl" text-anchor="middle">${kpiCorto(it, p.y)}</text>`; });
+    } else {
+      const d = pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.y).toFixed(1)).join("");
+      s += `<path d="${d} L${X(pts.length - 1)} ${H - B} L${X(0)} ${H - B}Z" fill="var(--brand)" opacity=".05"/><path d="${d}" fill="none" stroke="#3a4250" stroke-width="1.8" stroke-linejoin="round"/>`;
+      if (pts.length > 6) s += `<path d="${pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.m7).toFixed(1)).join("")}" fill="none" stroke="#f07f1d" stroke-width="2" opacity=".9"/>`;
+      pts.forEach((p, i) => { s += `<circle cx="${X(i)}" cy="${Y(p.y)}" r="${pts.length > 60 ? 1.8 : 3}" fill="${p.ok == null ? "#3a4250" : p.ok ? "#11a35a" : "#d64545"}"/>`; });
+    }
+    s += `<line class="cur" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#9aa3ae" stroke-dasharray="3 3" visibility="hidden"/></svg>`;
+    box.innerHTML = s;
+    const svg = box.firstChild, cur = svg.querySelector(".cur");
+    svg.addEventListener("mousemove", e => { const rx = e.clientX - svg.getBoundingClientRect().left; let bi = 0, bd = 1e9; pts.forEach((p, i) => { const dd = Math.abs(X(i) - rx); if (dd < bd) { bd = dd; bi = i; } });
+      const p = pts[bi]; cur.setAttribute("x1", X(bi)); cur.setAttribute("x2", X(bi)); cur.setAttribute("visibility", "visible");
+      let h;
+      if (modo === "mes") { const r = p.r, dif = p.pr && p.pr.valMes != null ? r.valMes - p.pr.valMes : null;
+        h = `<b>${it.n}</b><div class="s">${mesTxtLargo(p.k)}${p.on ? "" : " · fuera del período elegido"}</div><table>${tipFila(it.suma ? "Total del mes" : "Valor del mes", it.fmt(r.valMes))}${it.suma ? tipFila("Promedio por día", it.fmtDia(r.prom)) : ""}${tipFila("Días con dato", r.n)}${r.okT ? tipFila("Días que cumplió", `${r.okN} de ${r.okT} (${fPct(r.okN / r.okT)})`) : ""}${it.objTxt ? tipFila("Objetivo", it.objTxt + (r.cumpleMes == null ? "" : r.cumpleMes ? " ✔" : " ✘"), r.cumpleMes ? "ok" : "no") : ""}${tipFila("Mínimo / máximo diario", `${it.fmtDia(r.min)} / ${it.fmtDia(r.max)}`)}${dif != null ? tipFila("vs. mes anterior", (dif >= 0 ? "▲ " : "▼ ") + it.fmt(Math.abs(dif))) : ""}${r.det ? `<tr><td colspan="2" class="s">${r.det}</td></tr>` : ""}</table>`;
+      } else { const dif = p.prevY != null ? p.y - p.prevY : null;
+        h = `<b>${it.n}</b><div class="s">${fDia(p.k)}/${p.k.slice(2, 4)}</div><table>${tipFila("Valor del día", it.fmtDia(p.y))}${it.objTxt ? tipFila("Objetivo", it.objTxt + (p.ok == null ? "" : p.ok ? " ✔ cumple" : " ✘ no cumple"), p.ok ? "ok" : "no") : ""}${p.m7 != null ? tipFila("Promedio 7 días", it.fmtDia(p.m7)) : ""}${dif != null ? tipFila("vs. día anterior", (dif >= 0 ? "▲ " : "▼ ") + it.fmtDia(Math.abs(dif))) : ""}</table>`; }
+      kpiTip.show(h, e); });
+    svg.addEventListener("mouseleave", () => { cur.setAttribute("visibility", "hidden"); kpiTip.hide(); });
+  };
+  new ResizeObserver(() => dibujar()).observe(box);
+  return box;
+}
+// ---- texto de resumen (tooltip de tarjetas chicas)
+function tipResumen(it, P) {
+  const r = it.res(P.filas), rp = P.prev.length ? it.res(P.prev) : null;
+  if (!r) return `<b>${it.n}</b><div class="s">Sin datos en ${P.t}.</div>`;
+  const dif = rp && rp.valMes != null && r.valMes != null ? r.valMes - rp.valMes : null;
+  return `<b>${it.n}</b><div class="s">${P.t}</div><table>${tipFila(it.suma ? "Total" : "Valor", it.fmt(r.valMes))}${it.suma ? tipFila("Promedio por día", it.fmtDia(r.prom)) : ""}${it.objTxt ? tipFila("Objetivo", it.objTxt + (r.cumpleMes == null ? "" : r.cumpleMes ? " ✔" : " ✘"), r.cumpleMes ? "ok" : "no") : ""}${r.okT ? tipFila("Días que cumplió", `${r.okN} de ${r.okT}`) : ""}${tipFila("Días con dato", r.n)}${tipFila("Mín. / máx. diario", `${it.fmtDia(r.min)} / ${it.fmtDia(r.max)}`)}${dif != null ? tipFila("vs. " + P.prevT, (dif >= 0 ? "▲ " : "▼ ") + it.fmt(Math.abs(dif))) : ""}${r.det ? `<tr><td colspan="2" class="s">${r.det}</td></tr>` : ""}${it.ult ? `<tr><td colspan="2" class="s">último dato cargado ${fechaCorta(it.ult)}</td></tr>` : ""}</table><div class="s" style="margin-top:4px">Arrastrala al recuadro grande (o hacé clic) para ver el detalle.</div>`;
+}
+const semColor = r => r && r.cumpleMes != null ? (r.cumpleMes ? "#2fae6b" : "#d64545") : "#c9ced6";
+function spark(it, P, w = 120, h = 30) {
+  const ds = it.dias(P.filas); if (ds.length < 2) return "";
+  const ys = ds.map(d => d.y); let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; }
+  const X = i => 2 + i * (w - 4) / (ds.length - 1), Y = v => 2 + (h - 4) * (1 - (v - lo) / (hi - lo));
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${ds.map((d, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(d.y).toFixed(1)).join("")}" fill="none" stroke="#5b6472" stroke-width="1.4"/></svg>`;
+}
+// ---- escenario: un recuadro grande + tarjetas chicas que se arrastran (o se tocan) para cambiar cuál se ve grande
+function escenario(clave, items, P, {lado = 4} = {}) {
+  const raiz = el("div");
+  const pintar = () => {
+    raiz.innerHTML = ""; ST.kpiEsc = ST.kpiEsc || {};
+    const big = items.find(i => i.id === ST.kpiEsc[clave]) || items[0], resto = items.filter(i => i !== big);
+    const elegir = id => { ST.kpiEsc[clave] = id; guardarEstado(); kpiTip.hide(); pintar(); };
+    const chica = it => { const r = it.res(P.filas);
+      const c = el("div", {class: "kmini", draggable: "true", style: `border-left-color:${semColor(r)}`, onclick: () => elegir(it.id),
+        ondragstart: e => { e.dataTransfer.setData("text/plain", it.id); c.classList.add("arr"); kpiTip.hide(); }, ondragend: () => c.classList.remove("arr"),
+        onmousemove: e => kpiTip.show(tipResumen(it, P), e), onmouseleave: () => kpiTip.hide()},
+        el("div", {class: "t"}, it.n), el("div", {class: "fila"}, el("div", {class: "v"}, r ? it.fmt(r.valMes) : "–"), el("div", {html: spark(it, P, 90, 26)})),
+        el("div", {class: "d"}, r ? (it.objTxt ? `obj ${it.objTxt}${r.okT ? ` · ${r.okN}/${r.okT} días` : ""}` : r.det || (it.suma ? "total" : "promedio")) : "sin datos"));
+      return c; };
+    const r = big.res(P.filas), rp = P.prev.length ? big.res(P.prev) : null, dif = r && rp && rp.valMes != null && r.valMes != null ? r.valMes - rp.valMes : null;
+    const mejorEsSubir = /menor/.test(big.cond || "") ? false : /mayor|igual/.test(big.cond || "") ? true : null;
+    const ds = big.dias(P.filas), ord = ds.slice().sort((a, b) => a.y - b.y), mejorD = mejorEsSubir == null ? null : mejorEsSubir ? ord[ord.length - 1] : ord[0], peorD = mejorEsSubir == null ? null : mejorEsSubir ? ord[0] : ord[ord.length - 1];
+    const modo = (ST.kpiModo || {})[clave] || "dia";
+    const stat = (t, v) => el("div", {class: "st"}, el("div", {class: "t"}, t), el("div", {class: "v"}, v));
+    const grande = el("div", {class: "kbig", style: `border-top-color:${semColor(r)}`,
+        ondragover: e => { e.preventDefault(); grande.classList.add("sobre"); }, ondragleave: () => grande.classList.remove("sobre"),
+        ondrop: e => { e.preventDefault(); grande.classList.remove("sobre"); const id = e.dataTransfer.getData("text/plain"); if (items.some(i => i.id === id)) elegir(id); }},
+      el("div", {class: "cab"},
+        el("div", {}, el("div", {class: "t"}, big.n), el("div", {class: "s"}, `${P.t}${big.resp ? " · responsable " + big.resp : ""}`)),
+        seg([["dia", "Por día"], ["mes", "Por mes"]], modo, k => { ST.kpiModo = {...(ST.kpiModo || {}), [clave]: k}; })),
+      el("div", {class: "cuerpo"},
+        el("div", {class: "izq"},
+          el("div", {class: "v"}, r ? big.fmt(r.valMes) : "–", r && r.cumpleMes != null ? el("span", {class: "sem " + (r.cumpleMes ? "ok" : "no")}, r.cumpleMes ? "✔ cumple" : "✘ no cumple") : ""),
+          el("div", {class: "s"}, big.nota),
+          big.objTxt ? el("div", {class: "s"}, `Objetivo ${big.objTxt}`) : "",
+          dif != null ? el("div", {class: "s", style: `color:${mejorEsSubir == null ? "var(--ink2)" : (dif > 0) === mejorEsSubir ? "var(--up)" : "var(--down)"}`}, `${dif >= 0 ? "▲" : "▼"} ${big.fmt(Math.abs(dif))} vs ${P.prevT}`) : "",
+          r ? el("div", {class: "stats"},
+            r.okT ? stat("Días que cumplió", `${r.okN} de ${r.okT}`) : stat("Días con dato", r.n),
+            big.suma ? stat("Promedio por día", big.fmtDia(r.prom)) : stat("Días con dato", r.n),
+            stat("Mínimo diario", big.fmtDia(r.min)), stat("Máximo diario", big.fmtDia(r.max)),
+            mejorD ? stat("Mejor día", `${big.fmtDia(mejorD.y)} (${fDia(mejorD.f)})`) : "", peorD ? stat("Peor día", `${big.fmtDia(peorD.y)} (${fDia(peorD.f)})`) : "",
+            r.det ? stat("Detalle", r.det) : "", big.ult ? stat("Último dato", fechaCorta(big.ult)) : "") : ""),
+        el("div", {class: "der"}, grafico(big, P, modo, 230))));
+    raiz.append(el("div", {class: "esc"}, el("div", {class: "col"}, ...resto.slice(0, lado).map(chica)), grande),
+      resto.length > lado ? el("div", {class: "abajo"}, ...resto.slice(lado).map(chica)) : "");
+  };
+  pintar();
+  return raiz;
+}
+const AYUDA_KPI = [
+  ["De dónde salen los datos", "Del Google Sheet “Reporte KPI”: la pestaña <b>Deposito</b> tiene una fila por día y <b>Config KPI</b> tiene el objetivo, la condición (mayor o igual, menor o igual…), el responsable y si el indicador es principal (Mostrar = si). Se lee en vivo cada vez que entrás o tocás <b>Actualizar</b>; si cambian un objetivo en la planilla, acá se ve solo."],
+  ["Período", "Marcá los meses que quieras y tocá <b>Aplicar</b>. Todo lo de la página se calcula sobre esos meses. Cuando aparece “vs …” se compara contra la misma cantidad de meses inmediatamente anteriores."],
+  ["Cantidades y promedios", "Las cantidades (bultos, errores, pallets clasificados y enviados, interplantas, horas extras) se <b>suman</b>. El resto (productividad, porcentajes, rotura, ausentismo, tiempos, pallets por clasificar) es el <b>promedio de los días cargados</b>. El semáforo compara ese promedio diario contra el objetivo."],
+  ["Colores", "<b style='color:#11a35a'>Verde</b> cumple el objetivo, <b style='color:#d64545'>rojo</b> no cumple, gris = el indicador no tiene objetivo cargado en Config KPI. En el gráfico, la franja verde suave es la zona “buena” y la línea roja punteada es el objetivo."],
+  ["Gráfico y tabla mes a mes", "Arriba de todo: el gráfico del indicador elegido y la tabla con todos los indicadores mes a mes (columnas resaltadas = meses del período). Tocá una fila para cambiar el gráfico. Pasá el mouse por el gráfico para ver el detalle de cada día o mes: valor, objetivo, si cumplió, promedio de 7 días (línea naranja) y la diferencia con el anterior."],
+  ["Recuadros grandes y chicos", "En Indicadores principales, Cruces y Otros indicadores hay un recuadro grande con el detalle (valor, objetivo, días que cumplió, mejor y peor día, gráfico por día o por mes). Para ver otro, <b>arrastrá</b> una tarjeta chica al recuadro grande o hacé clic en ella. Pasando el mouse por una tarjeta chica ves su resumen."],
+  ["Cruces", "Indicadores que no están en la planilla y salen de combinar columnas: errores cada 1.000 bultos, días operados, clasificado vs. pendiente, rotura total e interplantas con sus accidentes."],
+  ["Aviso amarillo", "Lista los indicadores principales que no se cargan hace más de una semana en la planilla: sin carga no hay seguimiento."],
+  ["Por día de la semana y registro diario", "Abajo de todo: el promedio de cada día de la semana (para ver qué días cuesta más) y el registro día por día, que se puede descargar en CSV."]];
 PAGINAS.kpi = {t: "KPIs depósito", sinFiltros: true, r() {
   const p = el("div");
   if (!KPI.filas && !KPI.error) { cargarKPI().then(() => { if (ST.pag === "kpi") refrescar(); }); p.append(el("div", {class: "card"}, el("h3", {}, "Leyendo el Reporte KPI (Google Sheets)…"))); return p; }
   if (KPI.error && !KPI.filas) { p.append(el("div", {class: "card"}, el("h3", {}, "No pude leer el Reporte KPI"), el("div", {class: "nota"}, KPI.error + ". La planilla tiene que estar compartida como “cualquier persona con el link puede ver”."), el("button", {class: "btn", onclick: () => { KPI.error = null; refrescar(); }}, "Reintentar"))); return p; }
   const F = KPI.filas, cols = KPI.cols, ultF = F.length ? F[F.length - 1].f : "", P = kpiPeriodo();
-  const meses = [...new Set(F.map(x => x.f.slice(0, 7)))];
-  const selPer = el("select", {class: "inp", onchange: e => { ST.kpiPer = e.target.value; guardarEstado(); refrescar(); }},
-    el("option", {value: "30d"}, "Últimos 30 días"), ...meses.slice().reverse().map(m => el("option", {value: "mes:" + m}, mesTxtLargo(m))), el("option", {value: "anio"}, "Año completo"));
-  selPer.value = ST.kpiPer || "mes:" + ultF.slice(0, 7);
-  p.append(el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Período"), selPer,
-    el("span", {class: "nota", style: "margin:0"}, `Datos del `, el("a", {href: KPI_URL, target: "_blank"}, "Reporte KPI · pestaña Deposito"), ` · último día cargado ${fechaCorta(ultF)} · leído ${fLocal(KPI.cuando)}`),
+  const items = cols.map(itemKPI), princ = items.filter((it, i) => cols[i].mostrar), otros = items.filter((it, i) => !cols[i].mostrar);
+  // barra
+  p.append(el("div", {class: "ctrl"}, filtroMeses(P),
+    el("span", {class: "nota", style: "margin:0"}, `Datos del `, el("a", {href: KPI_URL, target: "_blank"}, "Reporte KPI"), ` · último día cargado ${fechaCorta(ultF)} · leído ${fLocal(KPI.cuando)}`),
     el("button", {class: "btn", onclick: () => { KPI.filas = null; refrescar(); }}, "Actualizar")));
-  // desactualizados
+  // cómo leer
+  const ay = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta página"), el("div", {class: "ayuda-g"}, ...AYUDA_KPI.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {html: h})))));
+  if (ST.kpiAyuda !== false) ay.open = true;
+  ay.addEventListener("toggle", () => { ST.kpiAyuda = ay.open; guardarEstado(); });
+  p.append(ay);
   const atras = cols.filter(c => c.mostrar && c.ult && (new Date(ultF) - new Date(c.ult)) / 864e5 > 6);
   if (atras.length) p.append(el("div", {class: "aviso-box amar"}, el("b", {}, `${atras.length} indicadores sin cargar hace más de una semana: `), atras.map(c => `${c.n} (último ${fechaCorta(c.ult)})`).join(" · ")));
-  // tarjetas
-  const sel = cols.find(c => c.n === ST.kpiSel) || cols.find(c => c.n === "Productividad Picking") || cols[0];
-  const tarj = c => { const r = kpiResumen(c, P.filas), rp = kpiResumen(c, P.prev);
-    const borde = r && r.sem != null ? (r.sem ? "#2fae6b" : "#d64545") : "var(--line)";
-    const dif = r && rp ? r.val - rp.val : null, mejor = dif == null || c.obj == null ? null : /menor/.test(c.cond) ? dif < 0 : dif > 0;
-    const pts = P.filas.filter(x => c.n in x.v).map(x => ({y: x.v[c.n]}));
-    return el("div", {class: "tile", style: `border-left-color:${borde};cursor:pointer;${c.n === sel.n ? "box-shadow:0 0 0 2px var(--accent)" : ""}`, title: "Ver el detalle", onclick: () => { ST.kpiSel = c.n; refrescar(); }},
-      el("div", {class: "t", style: "display:flex;justify-content:space-between;gap:6px"}, el("span", {}, c.n), r && r.sem != null ? el("span", {style: `color:${borde};font-weight:700`}, r.sem ? "✔" : "✘") : ""),
-      el("div", {class: "v"}, r ? kpiFmt(c, r.val) : "–"),
-      el("div", {class: "d mini"}, r ? [(c.suma ? `total · prom. ${kpiFmt({...c, suma: false}, r.prom)}/día` : "promedio diario"), kpiObjTxt(c) ? ` · obj ${kpiObjTxt(c)}` : ""].join("") : "sin datos en el período"),
-      r && r.okT ? el("div", {class: "d mini"}, `cumplió ${r.okN} de ${r.okT} días (${fPct(r.okN / r.okT)})`) : "",
-      dif != null ? el("div", {class: "d mini", style: `color:${mejor == null ? "var(--ink2)" : mejor ? "var(--up)" : "var(--down)"}`}, `${dif >= 0 ? "▲" : "▼"} ${kpiFmt(c, Math.abs(dif))} vs ${P.prevT}`) : "",
-      pts.length > 1 ? el("div", {class: "chart", html: svgLinea(pts, c, {w: 200, h: 34, mini: true})}) : "");
-  };
-  const princ = cols.filter(c => c.mostrar), otros = cols.filter(c => !c.mostrar);
-  p.append(el("h3", {style: "margin:6px 0 8px"}, `Indicadores principales · ${P.t}`), el("div", {class: "tiles"}, ...princ.map(tarj)));
-  // derivados
-  const sumDe = (n, fl) => fl.filter(x => n in x.v).reduce((a, x) => a + x.v[n], 0);
-  const ambos = (a, b) => P.filas.filter(x => a in x.v && b in x.v);
-  const der = [];
-  { const fl = ambos("Errores Picking", "Bultos Pickeados"), b = sumDe("Bultos Pickeados", fl); if (b) der.push(tile("Errores cada 1.000 bultos", nf2.format(sumDe("Errores Picking", fl) / b * 1000), `${fInt(sumDe("Errores Picking", fl))} errores en ${fInt(b)} bultos (${fl.length} días con los dos datos)`)); }
-  { const fl = P.filas.filter(x => "Bultos Pickeados" in x.v && x.v["Bultos Pickeados"] > 0); if (fl.length) der.push(tile("Días operados", fInt(fl.length), `prom. ${fInt(sumDe("Bultos Pickeados", fl) / fl.length)} bultos/día · máx ${fInt(Math.max(...fl.map(x => x.v["Bultos Pickeados"])))}`)); }
-  { const a = sumDe("Pallets Clasificados", P.filas), b = sumDe("Pallets por Clasificar", ambos("Pallets por Clasificar", "Pallets Clasificados")); if (b) der.push(tile("Clasificado vs pendiente", fPct(a / b), `${fInt(a)} pallets clasificados sobre ${fInt(b)} por clasificar`)); }
-  { const fl = P.filas.filter(x => "Rotura Almacen" in x.v || "Rotura Entrega" in x.v); if (fl.length) der.push(tile("Rotura total (almacén + entrega)", nf1.format(sumDe("Rotura Almacen", fl) + sumDe("Rotura Entrega", fl)), `almacén ${nf1.format(sumDe("Rotura Almacen", fl))} · entrega ${nf1.format(sumDe("Rotura Entrega", fl))}`)); }
-  { const fl = P.filas.filter(x => "Cantidad Interplantas" in x.v), n = sumDe("Cantidad Interplantas", fl); if (n) der.push(tile("Interplantas", fInt(n), `accidentes reportados ${fInt(sumDe("Accidente Interplanta Reportado", fl))} · no reportados ${fInt(sumDe("Accidente Interplanta no reportado", fl))}`)); }
-  if (der.length) p.append(el("h3", {style: "margin:6px 0 8px"}, "Cruces"), el("div", {class: "tiles"}, ...der));
-  if (otros.length) p.append(el("h3", {style: "margin:6px 0 8px"}, "Otros indicadores ", el("span", {class: "mini"}, "(en Config KPI figuran con Mostrar = no)")), el("div", {class: "tiles"}, ...otros.map(tarj)));
-  // detalle
-  if (sel) { const rr = kpiResumen(sel, P.filas);
-    const pts = P.filas.filter(x => sel.n in x.v).map(x => ({y: x.v[sel.n], l: x.f.slice(8, 10) + "/" + x.f.slice(5, 7), t: DIAS_SEM[new Date(x.f + "T12:00:00").getDay()] + " " + fechaCorta(x.f)}));
-    const anio = (ultF || "").slice(0, 4), bars = meses.filter(m => m.startsWith(anio)).map(m => { const r = kpiResumen(sel, F.filter(x => x.f.startsWith(m))); return r ? {y: r.val, yc: r.prom, l: MESES_TXT[+m.slice(5)], t: mesTxtLargo(m)} : null; }).filter(Boolean);
-    p.append(el("div", {class: "card", style: "margin-top:6px"},
-      el("h3", {}, sel.n, el("span", {class: "sub"}, ` · ${P.t}${kpiObjTxt(sel) ? " · objetivo " + kpiObjTxt(sel) + " (" + sel.cond + ")" : " · sin objetivo cargado"}${sel.resp ? " · responsable " + sel.resp : ""}`)),
-      rr ? el("div", {class: "nota"}, `${rr.n} días con dato · promedio ${kpiFmt({...sel, suma: false}, rr.prom)} · mínimo ${kpiFmt({...sel, suma: false}, rr.min)} · máximo ${kpiFmt({...sel, suma: false}, rr.max)}${sel.suma ? " · total " + kpiFmt(sel, rr.tot) : ""} · último dato ${fechaCorta(sel.ult)}`) : el("div", {class: "nota"}, "Sin datos en el período."),
-      el("div", {class: "legend nota"}, el("i", {style: "background:var(--brand)"}), "valor del día (punto verde = cumple, rojo = no cumple)   ", el("i", {style: "background:#f47230"}), "promedio móvil 7 días   ", el("i", {style: "background:#d64545"}), "objetivo"),
-      el("div", {class: "chart", html: svgLinea(pts, sel)}),
-      bars.length ? el("div", {}, el("h3", {style: "margin-top:12px"}, `Mes a mes ${anio}`, el("span", {class: "sub"}, sel.suma ? " · total del mes (color según el promedio diario vs objetivo)" : " · promedio diario del mes")), el("div", {class: "chart", html: svgBarras(bars, sel)})) : ""));
-  }
-  // tabla mes a mes de todos
-  const anio = (ultF || "").slice(0, 4), mA = meses.filter(m => m.startsWith(anio));
-  const celda = (c, fl) => { const r = kpiResumen(c, fl); if (!r) return el("td", {class: "num", style: "color:#bbb"}, "–");
-    return el("td", {class: "num " + (r.sem == null ? "" : r.sem ? "sem-verde" : "sem-rojo"), title: `${r.n} días · cumplió ${r.okN}/${r.okT}`}, kpiFmt(c, r.val)); };
-  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Todos los indicadores, mes a mes ${anio}`, el("span", {class: "sub"}, " · cantidades: total del mes; el resto: promedio diario · verde/rojo según el objetivo · tocá una fila para ver el gráfico")),
-    el("div", {class: "tw"}, el("table", {class: "tt resumen"},
-      el("thead", {}, el("tr", {}, el("th", {}, "Indicador"), el("th", {}, "Objetivo"), ...mA.map(m => el("th", {}, MESES_TXT[+m.slice(5)])), el("th", {}, "Año"), el("th", {}, "Último dato"), el("th", {}, "Responsable"))),
-      el("tbody", {}, ...cols.map(c => el("tr", {style: "cursor:pointer", class: c.n === sel?.n ? "sel" : "", onclick: () => { ST.kpiSel = c.n; refrescar(); }},
-        el("td", {}, c.n), el("td", {class: "num"}, kpiObjTxt(c)), ...mA.map(m => celda(c, F.filter(x => x.f.startsWith(m)))), celda(c, F.filter(x => x.f.startsWith(anio))), el("td", {class: "num"}, fechaCorta(c.ult)), el("td", {}, c.resp || ""))))))));
-  // por día de la semana
+  // 1) gráfico principal + tabla mes a mes
+  const sel = items.find(i => i.n === ST.kpiSel) || items.find(i => i.n === "Productividad Picking") || items[0];
+  const modoP = ST.kpiModoTop || "dia";
+  p.append(el("div", {class: "card kcard"},
+    el("div", {class: "kcab"}, el("div", {}, el("h3", {style: "margin:0"}, sel.n), el("div", {class: "nota", style: "margin:2px 0 0"}, `${P.t} · ${sel.objTxt ? "objetivo " + sel.objTxt : "sin objetivo cargado"}${sel.resp ? " · responsable " + sel.resp : ""} · ${sel.nota}`)),
+      seg([["dia", "Por día"], ["mes", "Por mes"]], modoP, k => { ST.kpiModoTop = k; })),
+    el("div", {class: "legend nota", style: "margin:6px 0 2px"}, el("i", {style: "background:#3a4250"}), "valor ", el("i", {style: "background:#11a35a;margin-left:10px"}), "cumple ", el("i", {style: "background:#d64545;margin-left:10px"}), "no cumple / objetivo ", modoP === "dia" ? [el("i", {style: "background:#f07f1d;margin-left:10px"}), "promedio 7 días"] : el("span", {style: "margin-left:10px"}, "· barras claras = fuera del período elegido")),
+    grafico(sel, P, modoP, 280)));
+  const anio = (P.sel[P.sel.length - 1] || "").slice(0, 4), mA = P.todos.filter(m => m.startsWith(anio) || P.sel.includes(m));
+  const celda = (it, fl, m) => { const r = it.res(fl), on = m && P.sel.includes(m);
+    if (!r) return el("td", {class: "num vac" + (on ? " on" : "")}, "–");
+    return el("td", {class: "num" + (on ? " on" : ""), onmousemove: e => kpiTip.show(`<b>${it.n}</b><div class="s">${m ? mesTxtLargo(m) : "año " + anio}</div><table>${tipFila(it.suma ? "Total" : "Valor", it.fmt(r.valMes))}${it.suma ? tipFila("Promedio por día", it.fmtDia(r.prom)) : ""}${tipFila("Días con dato", r.n)}${r.okT ? tipFila("Días que cumplió", `${r.okN} de ${r.okT}`) : ""}${it.objTxt ? tipFila("Objetivo", it.objTxt + (r.cumpleMes == null ? "" : r.cumpleMes ? " ✔" : " ✘"), r.cumpleMes ? "ok" : "no") : ""}</table>`, e), onmouseleave: () => kpiTip.hide()},
+      el("span", {class: "pill " + (r.cumpleMes == null ? "" : r.cumpleMes ? "ok" : "no")}, it.fmt(r.valMes))); };
+  p.append(el("div", {class: "card kcard"}, el("h3", {}, `Todos los indicadores, mes a mes`, el("span", {class: "sub"}, " · cantidades: total del mes; el resto: promedio diario · verde/rojo según el objetivo · columnas resaltadas = período elegido · tocá una fila para verla en el gráfico")),
+    el("div", {class: "tw"}, el("table", {class: "tt ktab"},
+      el("thead", {}, el("tr", {}, el("th", {}, "Indicador"), el("th", {}, "Objetivo"), ...mA.map(m => el("th", {class: P.sel.includes(m) ? "on" : ""}, MESES_TXT[+m.slice(5)] + (m.slice(0, 4) !== anio ? " " + m.slice(2, 4) : ""))), el("th", {}, "Año " + anio), el("th", {}, "Último dato"), el("th", {}, "Responsable"))),
+      el("tbody", {}, ...items.map(it => el("tr", {class: it === sel ? "sel" : "", style: "cursor:pointer", onclick: () => { ST.kpiSel = it.n; guardarEstado(); refrescar(); }},
+        el("td", {}, it.n), el("td", {class: "num"}, it.objTxt), ...mA.map(m => celda(it, F.filter(x => x.f.startsWith(m)), m)), celda(it, F.filter(x => x.f.startsWith(anio)), null), el("td", {class: "num"}, fechaCorta(it.ult)), el("td", {class: "resp"}, it.resp || ""))))))));
+  // 2) escenarios
+  p.append(el("h3", {class: "ksec"}, `Indicadores principales · ${P.t}`), escenario("princ", princ, P, {lado: 4}));
+  const cr = itemsCruce().filter(it => it.dias(F).length);
+  if (cr.length) p.append(el("h3", {class: "ksec"}, "Cruces", el("span", {class: "mini"}, " · indicadores que salen de combinar columnas de la planilla")), escenario("cruces", cr, P, {lado: 4}));
+  if (otros.length) p.append(el("h3", {class: "ksec"}, "Otros indicadores", el("span", {class: "mini"}, " · en Config KPI figuran con Mostrar = no")), escenario("otros", otros, P, {lado: 4}));
+  // 3) por día de la semana
   const dsCols = ["Bultos Pickeados", "Productividad Picking", "Camiones Cargados a Tiempo [%]", "Errores Picking", "Rotura Almacen", "Rotura Entrega", "Ausentismo Deposito [%]"].map(n => cols.find(c => c.n === n)).filter(Boolean);
   const dsF = P.filas.length >= 20 ? P.filas : F.slice(-90);
-  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Por día de la semana", el("span", {class: "sub"}, ` · promedio de cada día (${P.filas.length >= 20 ? P.t : "últimos 90 registros"})`)),
-    el("div", {class: "tw"}, el("table", {class: "tt resumen"},
+  p.append(el("div", {class: "card kcard"}, el("h3", {}, "Por día de la semana", el("span", {class: "sub"}, ` · promedio de cada día (${P.filas.length >= 20 ? P.t : "últimos 90 registros, el período elegido tiene pocos días"})`)),
+    el("div", {class: "tw"}, el("table", {class: "tt ktab"},
       el("thead", {}, el("tr", {}, el("th", {}, "Día"), ...dsCols.map(c => el("th", {}, c.n)))),
       el("tbody", {}, ...[1, 2, 3, 4, 5, 6].map(d => { const fl = dsF.filter(x => new Date(x.f + "T12:00:00").getDay() === d); if (!fl.length) return null;
-        return el("tr", {}, el("td", {}, DIAS_SEM[d] + ` (${fl.length})`), ...dsCols.map(c => { const r = kpiResumen(c, fl); return el("td", {class: "num " + (r && r.sem != null ? (r.sem ? "sem-verde" : "sem-rojo") : "")}, r ? kpiFmt({...c, suma: false}, r.prom) : "–"); })); }))))));
-  // registro diario
-  const dias = P.filas.slice().reverse(), visibles = cols;
-  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Registro diario", el("span", {class: "sub"}, ` · ${P.t} · ${dias.length} días`),
-      el("button", {class: "btn", style: "float:right", onclick: () => { const lin = [["Fecha", ...visibles.map(c => c.n)].join(";"), ...P.filas.map(x => [x.f, ...visibles.map(c => c.n in x.v ? String(x.v[c.n]).replace(".", ",") : "")].join(";"))];
-        const a = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lin.join("\n")], {type: "text/csv"})), download: `kpis_deposito_${P.t.replace(/\s+/g, "_")}.csv`}); a.click(); }}, "Descargar CSV")),
-    el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt diario"},
-      el("thead", {}, el("tr", {}, el("th", {}, "Fecha"), ...visibles.map(c => el("th", {title: c.n}, c.n.length > 18 ? c.n.slice(0, 17) + "…" : c.n)))),
-      el("tbody", {}, ...dias.map(x => el("tr", {}, el("td", {}, DIAS_SEM[new Date(x.f + "T12:00:00").getDay()] + " " + fechaCorta(x.f)),
-        ...visibles.map(c => { const v = x.v[c.n], ok = kpiCumple(c, v); return el("td", {class: "num " + (ok == null ? "" : ok ? "pct-ok" : "pct-low")}, v == null ? "" : kpiFmt({...c, suma: false}, v)); }))))))));
+        return el("tr", {}, el("td", {}, DIAS_SEM[d] + ` (${fl.length})`), ...dsCols.map(c => { const r = kpiResumen(c, fl); return el("td", {class: "num"}, el("span", {class: "pill " + (r && r.sem != null ? (r.sem ? "ok" : "no") : "")}, r ? kpiFmt({...c, suma: false}, r.prom) : "–")); })); }))))));
+  // 4) registro diario
+  const dias = P.filas.slice().reverse();
+  p.append(el("div", {class: "card kcard"}, el("div", {class: "kcab"}, el("h3", {style: "margin:0"}, "Registro diario", el("span", {class: "sub"}, ` · ${P.t} · ${dias.length} días`)),
+      el("button", {class: "btn", onclick: () => { const lin = [["Fecha", ...cols.map(c => c.n)].join(";"), ...P.filas.map(x => [x.f, ...cols.map(c => c.n in x.v ? String(x.v[c.n]).replace(".", ",") : "")].join(";"))];
+        const a = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lin.join("\n")], {type: "text/csv"})), download: `kpis_deposito_${P.sel.join("_")}.csv`}); a.click(); }}, "Descargar CSV")),
+    el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt diario ktab"},
+      el("thead", {}, el("tr", {}, el("th", {}, "Fecha"), ...cols.map(c => el("th", {title: c.n}, c.n.length > 18 ? c.n.slice(0, 17) + "…" : c.n)))),
+      el("tbody", {}, ...dias.map(x => el("tr", {}, el("td", {}, fDia(x.f) + "/" + x.f.slice(2, 4)),
+        ...cols.map(c => { const v = x.v[c.n], ok = kpiCumple(c, v); return el("td", {class: "num " + (ok == null ? "" : ok ? "pct-ok" : "pct-low")}, v == null ? "" : kpiFmt({...c, suma: false}, v)); }))))))));
   return p;
 }};
 
