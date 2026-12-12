@@ -270,6 +270,14 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 /* ---- notas por página ---- */
 .nota-pag{border:1px solid;border-left-width:5px;border-radius:8px;padding:9px 12px;margin-bottom:12px;font-size:13px}
 .nota-pag.edit{background:#fff;border-color:var(--accent);color:var(--ink)}
+/* mermas */
+.tile.mm-rojo{border-left-color:#d64545}.tile.mm-nar{border-left-color:#e8833a}.tile.mm-vio{border-left-color:#8b5cf6}.tile.mm-amar{border-left-color:#d9a300}.tile.mm-verde{border-left-color:#2fae6b}
+.mm-dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:0}
+.mm-ley{display:flex;gap:16px;font-size:12px;color:var(--ink2);margin-top:6px}
+.mm-par{display:grid;gap:5px;margin:8px 0 12px}
+.mm-barra{display:grid;grid-template-columns:260px 1fr 170px;gap:10px;align-items:center;font-size:12.5px}
+.mm-bb{background:#f1f3f6;border-radius:4px;height:14px;overflow:hidden}.mm-bb i{display:block;height:100%;border-radius:4px}
+.mm-bv{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2)}
 </style>
 </head>
 <body>
@@ -391,9 +399,9 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 
 // ============================================================================ modelo
 const D = {};
-const ST = (() => { const def = {pag: "kpi", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia"};
+const ST = (() => { const def = {pag: "kpi", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia", mUni: "pe", mPre: "lista"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -1683,6 +1691,392 @@ function paginaVentas(k) {
 }
 for (const [k, [, t]] of Object.entries(PAG_VENTAS)) PAGINAS[k] = {t, sinFiltros: true, r() { return paginaVentas(k); }};
 
+// ============================================================================ MERMAS (Kardex de Chess)
+// Producto perdido (Derrame, consumo interno, faltantes de inventario) y producto frenado (P.R.I y Producto bloqueado),
+// en HL, bultos y $. Datos: bajada chess_mermas.py -> deposito_docs/mm_AAAA-MM (movimientos) y mm_stock (stock de hoy).
+// Precios: listas de precios (LDP) que sube un admin -> deposito_config/ldp (índice) + ldp_AAAA-MM-DD (precios).
+// Motivos del derrame (DPO 3.4): los carga un admin por comprobante -> deposito_config/motivos_mermas.
+const DEP_TXT = {1: "Casa central", 2: "Ventas mostrador", 4: "P.R.I", 5: "Derrame", 6: "Producto bloqueado", 9: "Depósito 2"};
+const MM = {cargando: null, error: null, meses: {}, stock: null, ldp: [], mot: {}, listo: false};
+const MM_PRECIOS = {lista: ["Precio de lista", "Precio Lista de la LDP: lo que nos cuesta el producto (sin IVA)"], pnsf: ["Precio neto (PNSF)", "Precio de lista menos el RDF"], pnft: ["Precio de venta (PNFT trad.)", "Precio final al tradicional: la venta que se pierde"]};
+const MM_UNI = {hl: "HL", bu: "Bultos", pe: "$"};
+const MOTIVOS = {alm: "Rotura en almacén (autoelevador)", pick: "Rotura en picking / armado", carga: "Rotura en carga o reparto", venc: "Vencido / frescura", fab: "Defecto de fábrica / calidad", robo: "Robo / faltante", otro: "Otro"};
+const CAT = {
+  derrame: {t: "Derrame", g: "perdido", col: "#d64545", d: "Lo que entró al depósito Derrame (desde casa central, PRI o bloqueado)."},
+  consumo: {t: "Consumo interno", g: "perdido", col: "#e8833a", d: "Mercadería que sale por consumo interno (la toman los empleados, no se vende)."},
+  difinv: {t: "Diferencias de inventario", g: "perdido", col: "#8b5cf6", d: "Faltantes menos sobrantes de los recuentos (ajustes de stock)."},
+  ingpri: {t: "Entró al P.R.I", g: "frenado", col: "#d9a300", d: "Envíos al P.R.I y descargas de camión que entran directo al P.R.I."},
+  ingblo: {t: "Entró a Producto bloqueado", g: "frenado", col: "#b07b00", d: "Envíos al depósito Producto bloqueado."},
+  recup: {t: "Recuperado", g: "recup", col: "#2fae6b", d: "Lo que volvió del P.R.I o de bloqueado a casa central (vuelve a la venta)."},
+  otro: {t: "Otros movimientos", g: "otro", col: "#8a94a6", d: "Movimientos que no entran en las categorías de arriba."},
+};
+const fMon = v => v == null || !isFinite(v) ? "" : "$ " + nf0.format(v);
+const fMonK = v => v == null || !isFinite(v) ? "" : Math.abs(v) >= 1e6 ? "$ " + nf1.format(v / 1e6) + " M" : "$ " + nf0.format(v);
+
+async function cargarMermas() {
+  if (MM.listo) return;
+  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, listo: true}); return; }
+  const {fs, db} = FB;
+  const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
+  const [meta, stock, ldpIdx, mot] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas")]);
+  const meses = Object.keys(meta?.meses || {}).sort();
+  const docs = await Promise.all(meses.map(m => get(COL_DEP, "mm_" + m)));
+  MM.meses = {}; docs.forEach((d, i) => { if (d) MM.meses[meses[i]] = {mes: meses[i], corte: d.corte, generado: d.generado, mov: JSON.parse(d.mov || "[]"), nom: JSON.parse(d.nom || "{}")}; });
+  MM.stock = stock ? {fecha: stock.fecha, desde: stock.desde, generado: stock.generado, s: JSON.parse(stock.s || "{}"), nom: JSON.parse(stock.nom || "{}")} : null;
+  const vigs = Object.keys(ldpIdx?.listas || {}).sort();
+  MM.ldp = (await Promise.all(vigs.map(async v => { const d = await get(COL_CFG, "ldp_" + v); return d ? {vig: v, ...ldpIdx.listas[v], p: JSON.parse(d.json || "{}")} : null; }))).filter(Boolean);
+  MM.mot = mot?.m || {};
+  MM.listo = true;
+}
+function asegurarMermas() {
+  if (MM.listo || MM.error) return true;
+  if (!MM.cargando) MM.cargando = cargarMermas().catch(e => { MM.error = e.message || String(e); }).finally(() => { MM.cargando = null; refrescar(); });
+  return false;
+}
+
+// ---------- conversión y precio de un artículo
+function ldpDe(fechaIso) {      // la lista vigente en esa fecha (la última con vigencia <= fecha; si no hay, la más vieja)
+  if (!MM.ldp.length) return null;
+  let r = MM.ldp[0]; for (const l of MM.ldp) if (l.vig <= fechaIso) r = l; return r;
+}
+function infoArt(cod, fechaIso) {
+  const l = ldpDe(fechaIso), p = l ? l.p[cod] : null;       // p = [lista, pnsf, pnft, un x bulto, lts x un, nombre]
+  const i = D.artIdx.get(+cod), a = i === undefined ? null : D.A[i];
+  const ub = p && p[3] > 0 ? p[3] : 0;
+  const hlB = a && a.hlB > 0 ? a.hlB : p && p[3] > 0 && p[4] > 0 ? p[3] * p[4] / 100 : 0;
+  const precio = !p ? 0 : ST.mPre === "pnsf" ? p[1] : ST.mPre === "pnft" ? p[2] : p[0];
+  return {ub, hlB, precio: precio || 0, a, nombreLdp: p ? p[5] : ""};
+}
+const bultosDe = (b, u, ia) => b + (ia.ub > 0 ? u / ia.ub : 0);
+function medir(cod, b, u, fechaIso) {
+  const ia = infoArt(cod, fechaIso), bu = bultosDe(b, u, ia);
+  return {bu, hl: bu * ia.hlB, pe: bu * ia.precio, sinPrecio: !ia.precio, sinHL: !ia.hlB, sinUb: u && !ia.ub};
+}
+const valU = (m, uni = ST.mUni) => uni === "hl" ? m.hl : uni === "pe" ? m.pe : m.bu;
+const fmtU = (v, uni = ST.mUni) => uni === "hl" ? fHL(v) : uni === "pe" ? fMonK(v) : nf1.format(v ?? 0);
+const nomArt = (cod, nom) => { const i = D.artIdx.get(+cod); return i !== undefined ? D.A[i].label : `${cod} - ${(nom || {})[cod] || "(sin nombre)"}`; };
+
+// ---------- clasificación de los movimientos de un mes
+function clasificarMes(M) {
+  const env = new Map();           // número de envío -> depósito que envía
+  for (const r of M.mov) if (/^ENV\.DEPOS/.test(r[2])) env.set(r[3], r[1]);
+  const rec = new Map();           // número -> depósito que recibe
+  for (const r of M.mov) if (/^REC\.DEPOS/.test(r[2])) rec.set(r[3], r[1]);
+  const out = [];
+  for (const [dia, dep, tipo, nro, cod, b, u] of M.mov) {
+    const f = `${M.mes}-${String(dia).padStart(2, "0")}`;
+    let cat = null, signo = 1, desde = null, hacia = null;
+    if (/^REC\.DEPOS/.test(tipo)) { desde = env.get(nro) ?? null; hacia = dep;
+      cat = dep === 5 ? "derrame" : dep === 4 ? "ingpri" : dep === 6 ? "ingblo" : (dep === 1 || dep === 2) && (desde === 4 || desde === 6) ? "recup" : null; }
+    else if (/^ENV\.DEPOS/.test(tipo)) { desde = dep; hacia = rec.get(nro) ?? null; cat = null; }     // se cuenta del lado que recibe
+    else if (/^CONSUMO/.test(tipo)) { cat = "consumo"; signo = -1; }
+    else if (/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/.test(tipo)) { cat = "difinv"; signo = -1; }
+    else if (/^DESCARGA/.test(tipo) && dep === 4) cat = "ingpri";
+    else cat = "otro";
+    if (!cat) continue;
+    const m = medir(cod, b * signo, u * signo, f);
+    out.push({f, dia, dep, tipo, nro, cod, b: b * signo, u: u * signo, cat, desde, hacia, ...m});
+  }
+  return out;
+}
+const mmMeses = () => Object.keys(MM.meses).sort();
+function mmPeriodo() {
+  const ms = mmMeses(); let sel = (ST.mMeses || []).filter(m => MM.meses[m]);
+  if (!sel.length) sel = ms.slice(-1);
+  return sel;
+}
+function controlesMermas(conPeriodo = true) {
+  const ms = mmMeses(), sel = mmPeriodo();
+  const bar = el("div", {class: "ctrl"});
+  if (conPeriodo && ms.length) bar.append(el("b", {class: "lb"}, "Período"), seg(ms.map(m => [m, mesTxt(m)]).concat(ms.length > 1 ? [["*", "Todos"]] : []), sel.length > 1 ? "*" : sel[0], v => { ST.mMeses = v === "*" ? ms.slice() : [v]; }));
+  bar.append(el("b", {class: "lb"}, "Ver en"), seg(Object.entries(MM_UNI), ST.mUni, v => ST.mUni = v));
+  if (ST.mUni === "pe") bar.append(el("b", {class: "lb"}, "Precio"), seg(Object.entries(MM_PRECIOS).map(([k, v]) => [k, v[0]]), ST.mPre, v => ST.mPre = v));
+  return bar;
+}
+function avisosMermas(filas) {
+  const sp = new Set(filas.filter(f => f.sinPrecio).map(f => f.cod)), sh = new Set(filas.filter(f => f.sinHL).map(f => f.cod)), su = new Set(filas.filter(f => f.sinUb).map(f => f.cod));
+  const out = [];
+  if (!MM.ldp.length) out.push(el("div", {class: "aviso-box amar"}, "Todavía no hay listas de precios cargadas: los $ salen en 0. Se cargan en Mermas → Listas de precios" + (D.esAdmin ? "." : " (lo hace un admin).")));
+  else if (ST.mUni === "pe" && sp.size) out.push(el("div", {class: "nota"}, `${sp.size} artículos sin precio en la lista (no suman $): ` + [...sp].slice(0, 6).join(", ") + (sp.size > 6 ? " …" : "")));
+  if (ST.mUni === "hl" && sh.size) out.push(el("div", {class: "nota"}, `${sh.size} artículos sin HL por bulto (no suman HL): ` + [...sh].slice(0, 6).join(", ") + (sh.size > 6 ? " …" : "")));
+  if (su.size) out.push(el("div", {class: "nota"}, `${su.size} artículos con unidades sueltas y sin “unidades por bulto” en la lista: las unidades sueltas no se cuentan.`));
+  return out;
+}
+
+// ---------- stock de hoy (PRI, Derrame, Bloqueado) con antigüedad FIFO
+function stockFilas() {
+  if (!MM.stock) return [];
+  const hoy = MM.stock.fecha, out = [];
+  for (const [dep, arts] of Object.entries(MM.stock.s)) for (const [cod, x] of Object.entries(arts)) {
+    const ia = infoArt(cod, hoy), tot = bultosDe(x.f[0], x.f[1], ia);
+    if (tot <= 0.0001) continue;
+    // FIFO: el stock de hoy es lo último que entró; lo que no alcanzan a explicar los ingresos de la ventana es más viejo
+    let resto = tot; const ed = {d30: 0, d60: 0, d90: 0, mas: 0}; let ultimo = null;
+    for (const [dias, b, u] of (x.i || []).slice().sort((p, q) => p[0] - q[0])) {
+      if (ultimo == null) ultimo = dias;
+      const q = Math.min(resto, bultosDe(b, u, ia)); if (q <= 0) break; resto -= q;
+      ed[dias <= 30 ? "d30" : dias <= 60 ? "d60" : dias <= 90 ? "d90" : "mas"] += q;
+    }
+    ed.mas += Math.max(0, resto);
+    const k = x => ({bu: x, hl: x * ia.hlB, pe: x * ia.precio});
+    out.push({dep: +dep, cod: +cod, _txt: nomArt(cod, MM.stock.nom), tot: k(tot), ed: {d30: k(ed.d30), d60: k(ed.d60), d90: k(ed.d90), mas: k(ed.mas)}, ultimo,
+      viejo: k(ed.d60 + ed.d90 + ed.mas), sinPrecio: !ia.precio, sinHL: !ia.hlB, a: ia.a});
+  }
+  return out;
+}
+
+// ---------- página: Resumen
+PAGINAS.mm_res = {t: "Resumen", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando mermas…");
+  if (MM.error) return el("div", {class: "card"}, el("h3", {}, "No pude leer las mermas"), el("div", {class: "nota"}, MM.error));
+  p.append(ayudaMermas());
+  if (!mmMeses().length) { p.append(sinBajadaMermas()); return p; }
+  const sel = mmPeriodo(); p.append(controlesMermas());
+  const filas = sel.flatMap(m => clasificarMes(MM.meses[m]).map(f => ({...f, mes: m})));
+  const st = stockFilas();
+  p.append(...avisosMermas([...filas, ...st]));
+  const sumCat = (fs, c) => fs.filter(f => f.cat === c).reduce((s, f) => s + valU(f), 0);
+  const perd = ["derrame", "consumo", "difinv"].reduce((s, c) => s + sumCat(filas, c), 0);
+  const stTot = d => st.filter(x => x.dep === d).reduce((s, x) => s + valU(x.tot), 0);
+  const stViejo = d => st.filter(x => x.dep === d).reduce((s, x) => s + valU(x.ed.d60) + valU(x.ed.d90) + valU(x.ed.mas), 0);
+  const der30 = st.filter(x => x.dep === 5).reduce((s, x) => s + valU(x.tot) - valU(x.ed.d30), 0);
+  // denominador WQI: HL vendidos del período (ventas netas que ya tiene el tablero)
+  const hlVen = sel.reduce((s, m) => s + (D.V[m] ? [...D.V[m].hl.values()].reduce((a, b) => a + b, 0) : 0), 0);
+  const hlPerd = ["derrame", "consumo", "difinv"].reduce((s, c) => s + filas.filter(f => f.cat === c).reduce((a, f) => a + f.hl, 0), 0);
+  const u = MM_UNI[ST.mUni];
+  p.append(el("div", {class: "tiles"},
+    tile(`Perdido (${u})`, fmtU(perd), "Derrame + consumo interno + diferencias de inventario", "mm-rojo"),
+    tile("Derrame", fmtU(sumCat(filas, "derrame")), "lo que entró al Derrame en el período", "mm-rojo"),
+    tile("Consumo interno", fmtU(sumCat(filas, "consumo")), "mercadería que no se vendió", "mm-nar"),
+    tile("Dif. de inventario", fmtU(sumCat(filas, "difinv")), "faltantes − sobrantes", "mm-vio"),
+    tile("Frenado hoy (PRI + bloqueado)", fmtU(stTot(4) + stTot(6)), MM.stock ? `stock al ${fechaCorta(MM.stock.fecha)} · ${fmtU(stViejo(4) + stViejo(6))} con más de 60 días` : "falta el stock", "mm-amar"),
+    tile("Derrame en stock", fmtU(stTot(5)), `${fmtU(der30)} con más de 30 días (DPO: máximo 30)`, der30 > 0 ? "mm-rojo" : ""),
+    tile("Recuperado", fmtU(sumCat(filas, "recup")), "volvió del PRI / bloqueado a la venta", "mm-verde"),
+    tile("WQI (ppm)", hlVen > 0 ? nf0.format(hlPerd / hlVen * 1e6) : "–", `HL perdidos ÷ HL vendidos × 1.000.000 · ${fHL(hlPerd)} HL de ${fHL(hlVen)}`)));
+  // evolución por mes (si hay más de uno) o por día
+  p.append(graficoMermas(filas, sel));
+  // por categoría y tipo de comprobante
+  const g = new Map();
+  for (const f of filas) { const k = f.cat + "|" + f.tipo + "|" + (/^DESCARGA/.test(f.tipo) ? "Camiones (descarga)" : f.cat === "derrame" || f.cat === "ingpri" || f.cat === "ingblo" || f.cat === "recup" ? (DEP_TXT[f.desde] || "¿?") : DEP_TXT[f.dep] || f.dep);
+    const o = g.get(k) || {cat: f.cat, tipo: f.tipo, dep: k.split("|")[2], n: new Set(), v: 0, bu: 0}; o.n.add(f.nro); o.v += valU(f); o.bu += f.bu; g.set(k, o); }
+  const filasCat = [...g.values()].map(o => ({...o, _txt: CAT[o.cat].t + " " + o.tipo, n: o.n.size}));
+  p.append(tablaPlana("mm_cat", "Por categoría", rangoTxt(sel) + " · " + u, [
+    {t: "Categoría", get: f => CAT[f.cat].t, asc: true, fmt: (v, f) => el("span", {}, el("span", {class: "mm-dot", style: `background:${CAT[f.cat].col}`}), v)},
+    {t: "Comprobante", get: f => f.tipo, asc: true},
+    {t: "Depósito (origen)", get: f => f.dep, asc: true, tip: "Para los envíos, el depósito desde donde salió; para el resto, el depósito del movimiento"},
+    {t: "Comprobantes", get: f => f.n, num: true, fmt: fInt},
+    {t: "Bultos", get: f => f.bu, num: true, fmt: v => nf1.format(v)},
+    {t: u, get: f => f.v, num: true, fmt: v => fmtU(v)},
+  ], filasCat, {orden: 5, asc: false, sinBuscar: true, archivo: "Mermas por categoría " + rangoTxt(sel), estilo: "margin-top:14px",
+    nota: Object.values(CAT).map(c => `${c.t}: ${c.d}`).join(" · ")}));
+  // Pareto de lo perdido por artículo
+  p.append(paretoMermas(filas.filter(f => CAT[f.cat].g === "perdido"), sel));
+  return p;
+}};
+function graficoMermas(filas, sel) {
+  const porMes = sel.length > 1, cats = ["derrame", "consumo", "difinv", "ingpri", "ingblo", "recup"];
+  const keys = porMes ? sel : [...new Set(filas.map(f => f.f))].sort();
+  const card = el("div", {class: "card"}, el("h3", {}, porMes ? "Por mes" : "Día por día", el("span", {class: "sub"}, ` · ${MM_UNI[ST.mUni]} · pasá el mouse para ver el detalle`)));
+  if (!keys.length) { card.append(el("div", {class: "nota"}, "Sin movimientos en el período.")); return card; }
+  const val = (k, c) => filas.filter(f => (porMes ? f.mes : f.f) === k && f.cat === c).reduce((s, f) => s + valU(f), 0);
+  const perdCats = ["derrame", "consumo", "difinv"];
+  const tot = keys.map(k => perdCats.reduce((s, c) => s + Math.max(0, val(k, c)), 0));
+  const max = Math.max(1e-9, ...tot), W = Math.max(320, keys.length * 46), H = 190;
+  const bw = Math.min(30, W / keys.length - 10);
+  const svg = [`<svg viewBox="0 0 ${W} ${H + 34}" width="100%" style="max-width:${Math.max(560, W)}px;display:block">`];
+  keys.forEach((k, i) => { let y = H; const x = i * (W / keys.length) + (W / keys.length - bw) / 2;
+    const tip = [porMes ? mesTxtLargo(k) : fDia(k), ...cats.map(c => `${CAT[c].t}: ${fmtU(val(k, c))}`)].join("\n");
+    perdCats.forEach(c => { const v = Math.max(0, val(k, c)), h = v / max * (H - 12); if (h <= 0) return; y -= h;
+      svg.push(`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(1, h - 2)}" rx="3" fill="${CAT[c].col}"><title>${tip}</title></rect>`); });
+    if (tot[i] > 0) svg.push(`<text x="${x + bw / 2}" y="${y - 3}" font-size="10" text-anchor="middle" fill="#5b6472">${fmtU(tot[i]).replace("$ ", "")}</text>`);
+    svg.push(`<text x="${x + bw / 2}" y="${H + 14}" font-size="10" text-anchor="middle" fill="#5b6472">${porMes ? mesTxt(k) : k.slice(8, 10) + "/" + k.slice(5, 7)}</text>`); });
+  svg.push(`<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="#d0d5dd"/></svg>`);
+  card.append(el("div", {html: svg.join("")}), el("div", {class: "mm-ley"}, ...perdCats.map(c => el("span", {}, el("span", {class: "mm-dot", style: `background:${CAT[c].col}`}), CAT[c].t))));
+  return card;
+}
+function paretoMermas(fs, sel) {
+  const g = new Map();
+  for (const f of fs) { const o = g.get(f.cod) || {cod: f.cod, _txt: nomArt(f.cod, MM.meses[f.mes]?.nom), v: 0, bu: 0, hl: 0, pe: 0, c: {}}; o.v += valU(f); o.bu += f.bu; o.hl += f.hl; o.pe += f.pe; o.c[f.cat] = (o.c[f.cat] || 0) + valU(f); g.set(f.cod, o); }
+  const rows = [...g.values()].filter(o => Math.abs(o.v) > 1e-9).sort((a, b) => b.v - a.v), tot = rows.reduce((s, o) => s + Math.max(0, o.v), 0);
+  let acc = 0; rows.forEach(o => { acc += Math.max(0, o.v); o.acc = tot ? acc / tot : null; const i = D.artIdx.get(o.cod); o.marca = i !== undefined ? D.A[i].marcaAgr : ""; });
+  return tablaPlana("mm_par", "Pareto de lo perdido por artículo", rangoTxt(sel) + " · " + MM_UNI[ST.mUni], [
+    {t: "Artículo", get: f => f._txt, asc: true},
+    {t: "Marca", get: f => f.marca, asc: true},
+    {t: "Derrame", get: f => f.c.derrame || 0, num: true, fmt: v => v ? fmtU(v) : ""},
+    {t: "Consumo", get: f => f.c.consumo || 0, num: true, fmt: v => v ? fmtU(v) : ""},
+    {t: "Dif. inv.", get: f => f.c.difinv || 0, num: true, fmt: v => v ? fmtU(v) : ""},
+    {t: "Total", get: f => f.v, num: true, fmt: v => fmtU(v)},
+    {t: "% acumulado", get: f => f.acc, num: true, fmt: fPct, cls: v => v != null && v <= 0.8 ? "pct-low" : ""},
+  ], rows, {orden: 5, asc: false, archivo: "Pareto mermas " + rangoTxt(sel), estilo: "margin-top:14px", alto: 520,
+    nota: "En rojo, los artículos que explican el 80% de lo perdido: atacando esos se resuelve la mayor parte."});
+}
+
+// ---------- página: Stock frenado y derrame
+PAGINAS.mm_stock = {t: "Stock frenado y derrame", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando mermas…");
+  if (!MM.stock) { p.append(sinBajadaMermas()); return p; }
+  p.append(controlesMermas(false));
+  const st = stockFilas(); p.append(...avisosMermas(st));
+  const dep = ST.mDep || 4;
+  p.append(el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Depósito"), seg([[4, "P.R.I"], [6, "Producto bloqueado"], [5, "Derrame"]], dep, v => ST.mDep = +v),
+    el("span", {class: "nota", style: "margin:0"}, `Stock al ${fechaCorta(MM.stock.fecha)} · antigüedad por FIFO con los ingresos desde el ${fechaCorta(MM.stock.desde)}`)));
+  const fs = st.filter(x => x.dep === dep), u = MM_UNI[ST.mUni], S = k => fs.reduce((s, x) => s + valU(k(x)), 0);
+  const lim = dep === 5 ? 30 : 60;
+  p.append(el("div", {class: "tiles"},
+    tile(`Stock en ${DEP_TXT[dep]}`, fmtU(S(x => x.tot)), `${fs.length} artículos`),
+    tile("Hasta 30 días", fmtU(S(x => x.ed.d30)), "entró hace poco", "mm-verde"),
+    tile("31 a 60 días", fmtU(S(x => x.ed.d60)), "", dep === 5 ? "mm-rojo" : "mm-amar"),
+    tile("61 a 90 días", fmtU(S(x => x.ed.d90)), "", "mm-rojo"),
+    tile("Más de 90 días", fmtU(S(x => x.ed.mas)), "sin ingresos que lo expliquen en la ventana", "mm-rojo")));
+  p.append(tablaPlana("mm_st" + dep, `Stock en ${DEP_TXT[dep]}`, u, [
+    {t: "Artículo", get: f => f._txt, asc: true},
+    {t: "Marca", get: f => f.a ? f.a.marcaAgr : "", asc: true},
+    {t: "Stock", get: f => valU(f.tot), num: true, fmt: v => fmtU(v)},
+    {t: "≤ 30 días", get: f => valU(f.ed.d30), num: true, fmt: v => v ? fmtU(v) : ""},
+    {t: "31-60", get: f => valU(f.ed.d60), num: true, fmt: v => v ? fmtU(v) : "", cls: v => v && dep === 5 ? "pct-low" : v ? "pct-mid" : ""},
+    {t: "61-90", get: f => valU(f.ed.d90), num: true, fmt: v => v ? fmtU(v) : "", cls: v => v ? "pct-low" : ""},
+    {t: "+ 90", get: f => valU(f.ed.mas), num: true, fmt: v => v ? fmtU(v) : "", cls: v => v ? "pct-low" : ""},
+    {t: "Último ingreso", get: f => f.ultimo, num: true, fmt: v => v == null ? "+90 días" : v === 0 ? "hoy" : `hace ${v} días`},
+  ], fs, {orden: 2, asc: false, archivo: `Stock ${DEP_TXT[dep]} ${MM.stock.fecha}`, alto: 620,
+    nota: dep === 5 ? "DPO 2.2: el producto en Derrame no puede quedar más de 30 días en el almacén. Todo lo que está en rojo hay que darlo de baja o destruirlo." :
+      `Producto frenado: no se puede vender mientras esté acá. Pasados ${lim} días conviene decidir: se recupera (vuelve a casa central) o va a Derrame.`}));
+  return p;
+}};
+
+// ---------- página: Movimientos (detalle) y motivos del derrame
+PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando mermas…");
+  if (!mmMeses().length) { p.append(sinBajadaMermas()); return p; }
+  const sel = mmPeriodo(); p.append(controlesMermas());
+  const filas = sel.flatMap(m => clasificarMes(MM.meses[m]).map(f => ({...f, mes: m})));
+  // motivos: un renglón por comprobante que entró al Derrame
+  const docs = new Map();
+  for (const f of filas.filter(f => f.cat === "derrame")) { const o = docs.get(f.nro) || {nro: f.nro, f: f.f, desde: f.desde, v: 0, bu: 0, arts: new Set(), mes: f.mes}; o.v += valU(f); o.bu += f.bu; o.arts.add(f.cod); docs.set(f.nro, o); }
+  const lista = [...docs.values()].sort((a, b) => b.f.localeCompare(a.f));
+  const conMot = lista.filter(d => MM.mot[d.nro]?.m);
+  const pm = new Map(); for (const d of lista) { const k = MM.mot[d.nro]?.m || "_"; pm.set(k, (pm.get(k) || 0) + d.v); }
+  const totM = [...pm.values()].reduce((s, v) => s + v, 0);
+  const card = el("div", {class: "card"}, el("h3", {}, "Motivos del derrame", el("span", {class: "sub"}, ` · ${conMot.length} de ${lista.length} comprobantes con motivo · DPO 3.4`)));
+  card.append(el("div", {class: "mm-par"}, ...[...pm.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => el("div", {class: "mm-barra"},
+    el("span", {class: "mm-bt"}, k === "_" ? "Sin motivo cargado" : MOTIVOS[k] || k), el("span", {class: "mm-bb"}, el("i", {style: `width:${totM ? v / totM * 100 : 0}%;background:${k === "_" ? "#c9ced6" : "#d64545"}`})),
+    el("span", {class: "mm-bv"}, `${fmtU(v)} · ${fPct(totM ? v / totM : null)}`)))));
+  if (!lista.length) card.append(el("div", {class: "nota"}, "No entró nada al Derrame en el período."));
+  else card.append(el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, ...["Fecha", "Comprobante", "Desde", "Artículos", "Bultos", MM_UNI[ST.mUni], "Motivo", "Responsable / comentario", ""].map((t, j) => el("th", {style: j < 3 || j > 5 ? "text-align:left" : ""}, t)))),
+    el("tbody", {}, ...lista.map(d => filaMotivo(d))))));
+  card.append(el("div", {class: "nota"}, D.esAdmin ? "Elegí el motivo de cada comprobante y tocá Guardar: así sale el Pareto por motivo que pide el DPO. Lo ven todos los usuarios." : "Los motivos los carga un admin."));
+  p.append(card);
+  // detalle de todos los movimientos
+  const tipoSel = ST.mCat || "*";
+  p.append(el("div", {class: "ctrl", style: "margin-top:14px"}, el("b", {class: "lb"}, "Ver"), seg([["*", "Todo"], ...Object.entries(CAT).map(([k, c]) => [k, c.t])], tipoSel, v => ST.mCat = v)));
+  const det = filas.filter(f => tipoSel === "*" || f.cat === tipoSel).map(f => ({...f, _txt: nomArt(f.cod, MM.meses[f.mes]?.nom) + " " + f.tipo + " " + f.nro}));
+  p.append(tablaPlana("mm_det", "Detalle de movimientos", rangoTxt(sel), [
+    {t: "Fecha", get: f => f.f, asc: false, fmt: v => fechaCorta(v)},
+    {t: "Categoría", get: f => CAT[f.cat].t, asc: true},
+    {t: "Comprobante", get: f => `${f.tipo}-${String(f.nro).padStart(8, "0")}`, asc: true},
+    {t: "Depósito", get: f => f.desde != null || f.hacia != null ? `${DEP_TXT[f.desde] || "¿?"} → ${DEP_TXT[f.hacia] || "¿?"}` : DEP_TXT[f.dep] || f.dep, asc: true},
+    {t: "Artículo", get: f => nomArt(f.cod, MM.meses[f.mes]?.nom), asc: true},
+    {t: "Bultos", get: f => f.b, num: true, fmt: v => nf0.format(v)},
+    {t: "Unidades", get: f => f.u, num: true, fmt: v => v ? nf0.format(v) : ""},
+    {t: MM_UNI[ST.mUni], get: f => valU(f), num: true, fmt: v => fmtU(v)},
+    {t: "Motivo", get: f => f.cat === "derrame" ? MOTIVOS[MM.mot[f.nro]?.m] || "" : "", asc: true},
+  ], det, {orden: 0, asc: false, archivo: "Movimientos mermas " + rangoTxt(sel), alto: 620}));
+  return p;
+}};
+function filaMotivo(d) {
+  const m = MM.mot[d.nro] || {};
+  const tdM = el("td"), tdR = el("td"), tdB = el("td");
+  if (D.esAdmin) {
+    const s = el("select", {class: "inp", style: "min-width:0;max-width:220px"}, el("option", {value: ""}, "— elegir —"), ...Object.entries(MOTIVOS).map(([k, t]) => el("option", {value: k}, t)));
+    s.value = m.m || "";
+    const r = el("input", {class: "inp", type: "text", value: m.r || "", placeholder: "quién / qué pasó", style: "min-width:0;width:200px"});
+    tdM.append(s); tdR.append(r);
+    tdB.append(el("button", {class: "btn", style: "margin:0", onclick: async () => {
+      const nuevos = {...MM.mot}; if (s.value || r.value.trim()) nuevos[d.nro] = {m: s.value, r: r.value.trim(), por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}; else delete nuevos[d.nro];
+      if (await guardarCfg("motivos_mermas", {m: nuevos}, "Motivo guardado.")) { MM.mot = nuevos; refrescar(); } }}, "Guardar"));
+  } else { tdM.append(MOTIVOS[m.m] || el("span", {class: "nota"}, "sin motivo")); tdR.append(m.r || ""); }
+  return el("tr", {}, el("td", {}, fechaCorta(d.f)), el("td", {}, `REC.DEPOS.-${String(d.nro).padStart(8, "0")}`), el("td", {}, DEP_TXT[d.desde] || "¿?"),
+    el("td", {class: "num"}, fInt(d.arts.size)), el("td", {class: "num"}, nf1.format(d.bu)), el("td", {class: "num"}, fmtU(d.v)), tdM, tdR, tdB);
+}
+
+// ---------- página: Listas de precios (admin)
+const LDP_UP = {msg: "", prev: null};
+async function leerLDP(file) {
+  const X = await libXLSX(); const wb = X.read(await file.arrayBuffer(), {type: "array"});
+  let vig = null, filas = null;
+  const hojas = wb.SheetNames.slice().sort((x, y) => (norm(y) === "DATOS") - (norm(x) === "DATOS"));
+  for (const n of hojas) {
+    const a = X.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: null});
+    for (let i = 0; i < Math.min(a.length, 40) && !vig; i++) for (let j = 0; j < (a[i] || []).length; j++) {
+      if (/fecha vigencia/i.test(String(a[i][j] ?? "")) && typeof a[i][j + 1] === "number") { const d = new Date(Math.round((a[i][j + 1] - 25569) * 864e5)); vig = d.toISOString().slice(0, 10); break; } }
+    if (!filas) { const h = a.findIndex(r => (r || []).some(c => norm(c) === "COD PRODUCTO") && (r || []).some(c => norm(c) === "PRECIO LISTA") && (r || []).some(c => norm(c) === "PNSF"));
+      if (h >= 0) { const H = a[h].map(norm), ix = t => H.indexOf(t);
+        const c = {cod: ix("COD PRODUCTO"), des: ix("DESC.PRODUCTO"), lista: ix("PRECIO LISTA"), pnsf: ix("PNSF"), pnft: ix("PNFT X BTO TRAD."), ub: ix("UN/BULTO"), lts: ix("LTS/UN")};
+        filas = {};
+        for (const r of a.slice(h + 1)) { const cod = +r?.[c.cod]; if (!(cod > 0) || !(+r[c.lista] > 0)) continue;
+          const rd = (v, k) => Math.round((+v || 0) * k) / k;
+          filas[cod] = [rd(r[c.lista], 100), rd(r[c.pnsf], 100), rd(r[c.pnft], 100), +r[c.ub] || 0, rd(r[c.lts], 1000), String(r[c.des] ?? "").trim().slice(0, 40)]; } } }
+  }
+  if (!filas || !Object.keys(filas).length) throw new Error("No encontré la tabla con “Cod Producto” y “Precio Lista” (pestaña Datos).");
+  return {vig, filas, archivo: file.name};
+}
+PAGINAS.mm_ldp = {t: "Listas de precios", soloAdmin: true, sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  const card = el("div", {class: "card"}, el("h3", {}, "Listas de precios (LDP)", el("span", {class: "sub"}, " · para valorizar las mermas en $")));
+  card.append(el("div", {class: "nota"}, "Subí el Excel de la lista (como “Listas Accesorias DISTRIS”). Se toma la pestaña Datos: Cod Producto, Precio Lista, PNSF, PNFT x bto Trad., Un/Bulto y Lts/Un, y la fecha de vigencia de la pestaña Dinámica. Cada movimiento se valoriza con la lista vigente en su fecha."));
+  const inp = el("input", {type: "file", accept: ".xlsb,.xlsx,.xls,.xlsm", style: "display:none", onchange: async e => {
+    const f = e.target.files[0]; if (!f) return; LDP_UP.msg = "Leyendo " + f.name + "…"; refrescar();
+    try { LDP_UP.prev = await leerLDP(f); LDP_UP.msg = ""; } catch (err) { LDP_UP.prev = null; LDP_UP.msg = err.message; } refrescar(); }});
+  card.append(el("button", {class: "btn prim", onclick: () => inp.click()}, "Subir lista de precios…"), inp);
+  if (LDP_UP.msg) card.append(el("div", {class: "nota"}, LDP_UP.msg));
+  if (LDP_UP.prev) {
+    const pv = LDP_UP.prev, n = Object.keys(pv.filas).length, fIn = el("input", {class: "inp", type: "date", value: pv.vig || new Date().toISOString().slice(0, 10)});
+    const enDep = Object.keys(pv.filas).filter(c => D.artIdx.has(+c)).length;
+    card.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${n} artículos con precio (${enDep} están en el maestro del tablero) · vigencia `, fIn,
+      el("button", {class: "btn prim", style: "margin-left:8px", onclick: async () => {
+        const vig = fIn.value; if (!vig) return mostrarAviso("Poné la fecha de vigencia.", "warn");
+        const idx = {listas: {...Object.fromEntries(MM.ldp.map(l => [l.vig, {archivo: l.archivo, n: l.n, por: l.por, fecha: l.fecha}])), [vig]: {archivo: pv.archivo, n, por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}}};
+        if (!(await guardarCfg("ldp_" + vig, {json: JSON.stringify(pv.filas)}, null))) return;
+        if (await guardarCfg("ldp", idx, "Lista guardada. Ya valoriza las mermas.")) {
+          MM.ldp = MM.ldp.filter(l => l.vig !== vig).concat([{vig, ...idx.listas[vig], p: pv.filas}]).sort((a, b) => a.vig.localeCompare(b.vig)); LDP_UP.prev = null; refrescar(); } }}, "Guardar lista"),
+      el("button", {class: "btn", onclick: () => { LDP_UP.prev = null; refrescar(); }}, "Cancelar")));
+    const ej = Object.entries(pv.filas).slice(0, 8);
+    card.append(el("div", {class: "tw", style: "max-height:260px;margin-top:8px"}, el("table", {class: "tt"},
+      el("thead", {}, el("tr", {}, ...["Código", "Producto", "Precio lista", "PNSF", "PNFT trad.", "Un/bulto", "Lts/un"].map(t => el("th", {}, t)))),
+      el("tbody", {}, ...ej.map(([c, r]) => el("tr", {}, el("td", {}, c), el("td", {style: "text-align:left"}, r[5]), el("td", {class: "num"}, fMon(r[0])), el("td", {class: "num"}, fMon(r[1])), el("td", {class: "num"}, fMon(r[2])), el("td", {class: "num"}, r[3]), el("td", {class: "num"}, nf2.format(r[4]))))))));
+  }
+  card.append(el("h3", {style: "margin-top:16px"}, "Listas cargadas"));
+  card.append(MM.ldp.length ? el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Vigencia desde", "Archivo", "Artículos", "Cargada por", ""].map(t => el("th", {style: "text-align:left"}, t)))),
+    el("tbody", {}, ...MM.ldp.slice().reverse().map(l => el("tr", {}, el("td", {}, fechaCorta(l.vig)), el("td", {}, l.archivo || ""), el("td", {class: "num"}, fInt(l.n || Object.keys(l.p).length)),
+      el("td", {}, (l.por || "").split("@")[0] + (l.fecha ? " · " + fechaCorta(l.fecha.slice(0, 10)) : "")),
+      el("td", {}, el("button", {class: "limpiar", onclick: async () => { if (!confirm(`¿Quitar la lista vigente desde ${fechaCorta(l.vig)}?`)) return;
+        const resto = MM.ldp.filter(x => x.vig !== l.vig); const idx = {listas: Object.fromEntries(resto.map(x => [x.vig, {archivo: x.archivo, n: x.n, por: x.por, fecha: x.fecha}]))};
+        if (await guardarCfg("ldp", idx, "Lista quitada.")) { MM.ldp = resto; refrescar(); } }}, "quitar")))))) : el("div", {class: "nota"}, "Todavía no hay listas."));
+  p.append(card);
+  return p;
+}};
+function sinBajadaMermas() {
+  return el("div", {class: "card"}, el("h3", {}, "Mermas: todavía no corrió la bajada"),
+    el("div", {class: "nota", style: "font-size:13px;line-height:1.5"}, "Los datos los sube ", el("code", {}, "chess_mermas.py"),
+      " (repo Bajadas-Chess-Automaticas): lee el Kardex de Chess de los depósitos 1, 2, 4, 5 y 6 desde diciembre 2026, y el stock de hoy del P.R.I, Derrame y Producto bloqueado. Corre sola de noche; cuando termine la primera vez, esta pestaña se completa."));
+}
+function ayudaMermas() {
+  const it = [["Perdido", "Producto que ya no se va a vender: lo que entra al Derrame, el consumo interno y las diferencias de inventario (faltantes menos sobrantes). Es la plata que se escapa."],
+    ["Frenado", "Producto que está en el P.R.I o en Producto bloqueado: todavía se puede recuperar, pero mientras esté ahí no se vende. Cuanto más tiempo pasa, más chance de que termine en Derrame."],
+    ["HL / Bultos / $", "Arriba elegís la unidad. Los $ salen de la lista de precios vigente en la fecha de cada movimiento: precio de lista (costo), PNSF (lista − RDF) o precio de venta al tradicional."],
+    ["WQI", "Indicador del DPO: HL perdidos por cada millón de HL vendidos. Cuanto más bajo, mejor."],
+    ["Pareto", "Los pocos artículos que explican la mayor parte de la pérdida. En rojo, los que suman el 80%."],
+    ["Motivos", "En “Movimientos y motivos” se carga por qué entró cada comprobante al Derrame (rotura de autoelevador, picking, vencido…). Así se arma el Pareto por motivo del punto 3.4 del DPO."]];
+  const d = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta página"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
+  if (ST.mAyuda) d.open = true;
+  d.addEventListener("toggle", () => { ST.mAyuda = d.open; guardarEstado(); });
+  return d;
+}
+
 // ============================================================================ notas por página
 // Un cartel arriba de cada página, escrito a mano por un admin (ej. "En prueba: los datos todavía no están bien").
 // Se guarda en deposito_config/notas y lo ven todos los usuarios.
@@ -1716,7 +2110,7 @@ function notaPagina(k) {
 
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "Mermas", ks: ["mm_res", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
@@ -1796,6 +2190,7 @@ async function leerArchivo(url) {      // ?archivo=URL : datos de prueba (docs +
   $("#cargando").classList.remove("hidden");
   const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
   const j = JSON.parse(buf[0] === 0x1f && buf[1] === 0x8b ? await gunzipBytes(buf) : new TextDecoder().decode(buf));
+  D.mermasLocal = j.mermas || null;
   iniciar(j.docs, {mapeos: j.mapeos, ajustes: j.ajustes, dep: j.dep, usuarios: j.usuarios, esAdmin: true});
 }
 async function arrancar() {
@@ -1821,7 +2216,7 @@ $("#btnGoogle").addEventListener("click", async () => {
   catch (e) { if (!/popup-closed|cancelled/.test(e.code || "")) $("#errLogin").textContent = "No se pudo entrar con Google: " + (e.code || e.message); }
 });
 $("#btnSalir").addEventListener("click", () => FB.auth.signOut(FB.a));
-$("#btnRecargar").addEventListener("click", () => { D.cache?.clear(); CIERRES.lista = null; CIERRES.cargando = null; cargarDesdeFirebase().catch(e => alert(e.message)); });
+$("#btnRecargar").addEventListener("click", () => { D.cache?.clear(); MM.listo = false; MM.error = null; CIERRES.lista = null; CIERRES.cargando = null; cargarDesdeFirebase().catch(e => alert(e.message)); });
 arrancar();
 
 </script>
