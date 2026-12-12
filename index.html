@@ -1718,7 +1718,8 @@ async function cargarMermas() {
   if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, listo: true}); return; }
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
-  const [meta, stock, ldpIdx, mot] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas")]);
+  const [meta, stock, ldpIdx, mot, ped] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas")]);
+  MM.pedido = ped || {};
   const meses = Object.keys(meta?.meses || {}).sort();
   const docs = await Promise.all(meses.map(m => get(COL_DEP, "mm_" + m)));
   MM.meses = {}; docs.forEach((d, i) => { if (d) MM.meses[meses[i]] = {mes: meses[i], corte: d.corte, generado: d.generado, mov: JSON.parse(d.mov || "[]"), nom: JSON.parse(d.nom || "{}")}; });
@@ -1785,13 +1786,32 @@ function mmPeriodo() {
   if (!sel.length) sel = ms.slice(-1);
   return sel;
 }
+const GH_RUN = "https://github.com/logisticaperticone-lt/Bajadas-Chess-Automaticas/actions/workflows/bajadas.yml";
+const hhmm = iso => iso ? fechaCorta(iso.slice(0, 10)) + " " + iso.slice(11, 16) : "";
+function barraActualizar() {
+  const P = MM.pedido || {}, M = MM.meses[mmMeses().slice(-1)[0]];
+  const info = [M ? `movimientos hasta el ${fechaCorta(M.corte)}` + (M.generado ? ` (bajados ${hhmm(M.generado)})` : "") : "", MM.stock ? `stock al ${fechaCorta(MM.stock.fecha)}` : ""].filter(Boolean).join(" · ");
+  const est = {pendiente: `⏳ Pedido a las ${hhmm(P.actualizado)}: se actualiza en la próxima corrida automática (hasta ~30 min; de noche, con el AD).`,
+    corriendo: `⚙️ Actualizando desde las ${hhmm(P.inicio)}… tarda unos 3 minutos.`,
+    hecho: `✅ La última actualización pedida terminó ${hhmm(P.fin)}. Tocá “Buscar datos nuevos” arriba si todavía no la ves.`,
+    error: `⚠️ La última actualización falló (${hhmm(P.fin)}): ${P.error || ""}`}[P.estado];
+  const b = el("div", {class: "ctrl mm-act"}, el("span", {class: "nota", style: "margin:0"}, "Datos de Chess: " + (info || "todavía no hay")));
+  if (D.esAdmin && !LOCAL()) {
+    b.append(el("button", {class: "btn", style: "margin:0", disabled: P.estado === "pendiente" || P.estado === "corriendo",
+      onclick: async () => { if (await guardarCfg("pedido_mermas", {estado: "pendiente"}, "Pedido enviado: se actualiza en la próxima corrida automática.")) { MM.pedido = {estado: "pendiente", actualizado: new Date().toISOString()}; refrescar(); } }}, "🔄 Actualizar desde Chess"),
+      el("a", {href: GH_RUN, target: "_blank", class: "limpiar", style: "font-size:12px", title: "Run workflow → “Depósito: mermas”"}, "o correrlo ya en GitHub ↗"));
+  }
+  const w = el("div", {}, b);
+  if (est) w.append(el("div", {class: "nota", style: "margin:-6px 0 10px"}, est));
+  return w;
+}
 function controlesMermas(conPeriodo = true) {
   const ms = mmMeses(), sel = mmPeriodo();
   const bar = el("div", {class: "ctrl"});
   if (conPeriodo && ms.length) bar.append(el("b", {class: "lb"}, "Período"), seg(ms.map(m => [m, mesTxt(m)]).concat(ms.length > 1 ? [["*", "Todos"]] : []), sel.length > 1 ? "*" : sel[0], v => { ST.mMeses = v === "*" ? ms.slice() : [v]; }));
   bar.append(el("b", {class: "lb"}, "Ver en"), seg(Object.entries(MM_UNI), ST.mUni, v => ST.mUni = v));
   if (ST.mUni === "pe") bar.append(el("b", {class: "lb"}, "Precio"), seg(Object.entries(MM_PRECIOS).map(([k, v]) => [k, v[0]]), ST.mPre, v => ST.mPre = v));
-  return bar;
+  return el("div", {}, barraActualizar(), bar);
 }
 function avisosMermas(filas) {
   const sp = new Set(filas.filter(f => f.sinPrecio).map(f => f.cod)), sh = new Set(filas.filter(f => f.sinHL).map(f => f.cod)), su = new Set(filas.filter(f => f.sinUb).map(f => f.cod));
@@ -2060,7 +2080,7 @@ PAGINAS.mm_ldp = {t: "Listas de precios", soloAdmin: true, sinFiltros: true, r()
   return p;
 }};
 function sinBajadaMermas() {
-  return el("div", {class: "card"}, el("h3", {}, "Mermas: todavía no corrió la bajada"),
+  return el("div", {class: "card"}, barraActualizar(), el("h3", {}, "Mermas: todavía no corrió la bajada"),
     el("div", {class: "nota", style: "font-size:13px;line-height:1.5"}, "Los datos los sube ", el("code", {}, "chess_mermas.py"),
       " (repo Bajadas-Chess-Automaticas): lee el Kardex de Chess de los depósitos 1, 2, 4, 5 y 6 desde diciembre 2026, y el stock de hoy del P.R.I, Derrame y Producto bloqueado. Corre sola de noche; cuando termine la primera vez, esta pestaña se completa."));
 }
