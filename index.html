@@ -1731,15 +1731,16 @@ const fMonK = v => v == null || !isFinite(v) ? "" : Math.abs(v) >= 1e6 ? "$ " + 
 
 async function cargarMermas() {
   if (MM.listo) return;
-  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, motPri: j.motPri || {}, listo: true}); return; }
+  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, motPri: j.motPri || {}, listo: true}); ENVM.meses = j.env || {}; return; }
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
   const [meta, stock, ldpIdx, mot, ped, motPri, met34, acc34] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas"), get(COL_CFG, "motivos_pri"), get(COL_CFG, "metas_34"), get(COL_CFG, "acciones_34")]);
   MM.motPri = motPri?.m || {};
   MM.metas34 = met34 || {}; MM.acc34 = acc34?.l || [];
   MM.pedido = ped || {};
-  const meses = Object.keys(meta?.meses || {}).sort();
-  const docs = await Promise.all(meses.map(m => get(COL_DEP, "mm_" + m)));
+  const meses = Object.keys(meta?.meses || {}).sort(), mesesEnv = Object.keys(meta?.env || {}).sort();
+  const [docs, denv] = await Promise.all([Promise.all(meses.map(m => get(COL_DEP, "mm_" + m))), Promise.all(mesesEnv.map(m => get(COL_DEP, "env_" + m)))]);
+  ENVM.meses = {}; denv.forEach((d, i) => { if (d) ENVM.meses[mesesEnv[i]] = {mes: mesesEnv[i], corte: d.corte, mov: JSON.parse(d.mov || "[]"), fin: JSON.parse(d.fin || "{}")}; });
   MM.meses = {}; docs.forEach((d, i) => { if (d) MM.meses[meses[i]] = {mes: meses[i], corte: d.corte, generado: d.generado, mov: JSON.parse(d.mov || "[]"), nom: JSON.parse(d.nom || "{}")}; });
   MM.stock = stock ? {fecha: stock.fecha, desde: stock.desde, generado: stock.generado, s: JSON.parse(stock.s || "{}"), nom: JSON.parse(stock.nom || "{}")} : null;
   const vigs = Object.keys(ldpIdx?.listas || {}).sort();
@@ -2522,9 +2523,198 @@ function notaPagina(k) {
     el("div", {class: "mini", style: "margin-top:4px;color:inherit;opacity:.8"}, [n.por ? "Escrita por " + n.por.split("@")[0] : "", n.fecha ? fechaCorta(n.fecha.slice(0, 10)) : ""].filter(Boolean).join(" · ")));
 }
 
+// ============================================================================ ENVASES Y PALETAS CHEP (Casa central)
+// Kardex de Chess de los envases de Casa central (bajada chess_mermas.py -> deposito_docs/env_AAAA-MM: mov [día, tipo, número,
+// código, bultos, unidades] con signo, + saldo final por artículo) y la planilla de seguimiento de Belén (despachos de planta
+// que consumen envases; se actualiza L a V 16 h y sábados 10 h). Bultos por pallet: dato de Belén (01/12/2026).
+const ENVS = [
+  {cod: 2701, n: "Ambar", tipo: "Botella", bxp: 50, ub: 12}, {cod: 2776, n: "Araceli", tipo: "Botella", bxp: 50, ub: 12},
+  {cod: 2705, n: "Stella", tipo: "Botella", bxp: 50, ub: 12}, {cod: 2754, n: "Euro", tipo: "Barril", bxp: 18, ub: 1},
+  {cod: 10914, n: "Slim", tipo: "Barril", bxp: 40, ub: 1}, {cod: 2059, n: "30L", tipo: "Barril", bxp: 12, ub: 1},
+  {cod: 2755, n: "50L", tipo: "Barril", bxp: 12, ub: 1}, {cod: 2777, n: "CHEP", tipo: "Pallet", bxp: 1, ub: 1}];
+const ENV_IDX = new Map(ENVS.map(e => [e.cod, e]));
+const BELU_SHEET = "12MjFb0vXVV7v4Ya7goG2ZEKhulIkD_MBuaUbDVVW-Ec";
+const BELU_URL = `https://docs.google.com/spreadsheets/d/${BELU_SHEET}/edit`;
+const ENV_TIPOS = {"ENV.VACIOS": "Enviado a planta / paletera", "REC.VACIOS": "Recibido de planta", "REMITO": "Remito (compra)", "CARGA": "Carga a reparto",
+  "DESCARGA": "Descarga de reparto", "COMODATO": "Comodato", "CTRACOMO": "Contra-comodato", "ENV.DEPOS.": "Envío a otro depósito", "REC.DEPOS.": "Recibido de otro depósito",
+  "FALTANTE": "Faltante (inventario)", "SOBRANTE": "Sobrante (inventario)"};
+const envTipo = t => ENV_TIPOS[t] || t;
+const ENVM = {meses: {}, belu: null, beluErr: null, beluCargando: null};
+const envBu = (e, b, u) => b + (e && e.ub > 1 ? u / e.ub : 0);           // bultos con las unidades sueltas
+const envMeses = () => Object.keys(ENVM.meses).sort();
+// saldo final de cada envase al cierre de cada mes (si Chess no lo trae, el del mes anterior + movimientos)
+function envSaldos() {
+  const S = {};
+  let prev = {};
+  for (const m of envMeses()) {
+    const M = ENVM.meses[m], net = {};
+    for (const [, , , cod, b, u] of M.mov) net[cod] = (net[cod] || 0) + envBu(ENV_IDX.get(cod), b, u);
+    const r = {};
+    for (const e of ENVS) {
+      const f = M.fin[e.cod];
+      const fin = f ? envBu(e, f[0], f[1]) : prev[e.cod] != null ? prev[e.cod] + (net[e.cod] || 0) : null;
+      r[e.cod] = {fin, ini: fin == null ? null : fin - (net[e.cod] || 0), net: net[e.cod] || 0};
+    }
+    S[m] = r; prev = Object.fromEntries(ENVS.map(e => [e.cod, r[e.cod].fin]));
+  }
+  return S;
+}
+const parseAR = t => { t = String(t ?? "").trim(); if (!t || t === "-") return 0; return parseFloat(t.replace(/\./g, "").replace(",", ".")) || 0; };
+const fechaAR = t => { const m = String(t || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : null; };
+// planilla de Belén: despachos de planta (consumen envases) y sus envíos (para comparar con el Kardex)
+function cargarBelu() {
+  if (ENVM.belu || ENVM.beluCargando) return;
+  const hoja = n => fetch(`https://docs.google.com/spreadsheets/d/${BELU_SHEET}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(n)}&_=${Date.now()}`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
+  const fuente = LOCAL() && D.mermasLocal?.belu ? Promise.resolve([D.mermasLocal.belu.despachos, D.mermasLocal.belu.resumen]) : Promise.all([hoja("Despachos envases"), hoja("Resumen").catch(() => "")]);
+  ENVM.beluCargando = fuente.then(([des, res]) => {
+    const F = csvFilas(des), h = F[0].map(norm), ix = t => h.indexOf(norm(t));
+    const c = {f: ix("Fecha despacho"), dep: ix("Depósito"), ord: ix("Orden"), skuP: ix("SKU producto"), des: ix("Descripción"), est: ix("Estado"), pal: ix("Paletas"),
+      bped: ix("Bultos pedidos"), env: ix("SKU envase"), bxp: ix("Bultos por pallet"), uti: ix("Bultos utilizados"), cuenta: ix("Se cuenta")};
+    if (c.f < 0 || c.env < 0 || c.uti < 0) throw new Error("La hoja “Despachos envases” cambió de formato.");
+    const desp = F.slice(1).map(r => ({f: fechaAR(r[c.f]), dep: r[c.dep], ord: r[c.ord], skuP: r[c.skuP], des: r[c.des], est: r[c.est], pal: parseAR(r[c.pal]),
+      bped: parseAR(r[c.bped]), env: +r[c.env] || 0, uti: parseAR(r[c.uti]), cuenta: norm(r[c.cuenta]) === "SI"})).filter(x => x.f && x.env);
+    const act = (csvFilas(res || "")[2] || [])[1] || "";
+    ENVM.belu = {desp, act};
+  }).catch(e => { ENVM.beluErr = e.message || String(e); ENVM.belu = {desp: [], act: ""}; }).finally(() => { ENVM.beluCargando = null; refrescar(); });
+}
+function envBarra(conMes = true) {
+  const ms = envMeses(), u = ST.envU || "bu";
+  if (!ST.envMes || !ENVM.meses[ST.envMes]) ST.envMes = ms[ms.length - 1];
+  const bar = el("div", {class: "ctrl"});
+  if (conMes && ms.length) { const s = el("select", {class: "inp", style: "min-width:0", onchange: e => { ST.envMes = e.target.value; refrescar(); }}, ...ms.slice().reverse().map(m => el("option", {value: m}, mesTxtLargo(m)))); s.value = ST.envMes;
+    bar.append(el("b", {class: "lb"}, "Mes"), s); }
+  bar.append(el("b", {class: "lb"}, "Ver en"), seg([["bu", "Bultos"], ["pal", "Pallets"]], u, v => ST.envU = v));
+  return bar;
+}
+const envVal = (e, bu) => (ST.envU || "bu") === "pal" ? bu / e.bxp : bu;
+const envFmt = v => v == null ? "–" : (ST.envU || "bu") === "pal" ? nf1.format(v) : nf0.format(v);
+function sinEnvases() {
+  return el("div", {class: "card"}, el("h3", {}, "Envases: todavía no hay datos"), el("div", {class: "nota", style: "font-size:13px;line-height:1.5"},
+    "Los movimientos de envases de Casa central los sube la bajada de la noche (", el("code", {}, "chess_mermas.py"), "), junto con las mermas. Aparecen a partir de la próxima corrida nocturna."));
+}
+function ayudaEnv() {
+  const it = [["Qué es", "Seguimiento de envases vacíos y paletas CHEP de Casa central (depósito 1): cuánto hay en stock, cuánto se manda a planta y a la paletera, y cuánto consumen los despachos que llegan de planta."],
+    ["De dónde sale", "Stock y movimientos: Kardex de Chess (bajada de la noche, solo lectura). Despachos de planta y envases utilizados: planilla de seguimiento de Belén (se actualiza de lunes a viernes a las 16 h y los sábados a las 10 h)."],
+    ["Bultos y pallets", "Bultos = cajones o barriles (las botellas sueltas se pasan a cajones de 12). Pallets con el dato de Belén: botellas 50 cajones por pallet, Euro 18, Slim 40, 30L y 50L 12. La paleta CHEP es 1 bulto = 1 pallet."],
+    ["Cruce con planta", "Por cada envase: lo que mandamos a planta (ENV.VACIOS del Kardex) contra lo que usan los despachos que recibimos (planilla de Belén, solo estados que se cuentan). El saldo acumulado positivo es envase que mandamos de más; negativo, que nos falta mandar."]];
+  const d = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
+  if (ST.envAyuda) d.open = true;
+  d.addEventListener("toggle", () => { ST.envAyuda = d.open; });
+  return d;
+}
+// ---------- Resumen: stock y movimientos del mes por envase
+PAGINAS.env_res = {t: "Stock y movimientos", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  p.append(ayudaEnv());
+  if (!envMeses().length) { p.append(sinEnvases()); return p; }
+  p.append(envBarra());
+  const m = ST.envMes, M = ENVM.meses[m], S = envSaldos(), s = S[m];
+  const sum = (cod, fn) => M.mov.filter(r => r[3] === cod && fn(r)).reduce((a, r) => a + envBu(ENV_IDX.get(cod), r[4], r[5]), 0);
+  const env = cod => -sum(cod, r => r[1] === "ENV.VACIOS");
+  const botP = ENVS.filter(e => e.tipo === "Botella").reduce((a, e) => a + (s[e.cod].fin || 0) / e.bxp, 0);
+  const barP = ENVS.filter(e => e.tipo === "Barril").reduce((a, e) => a + (s[e.cod].fin || 0) / e.bxp, 0);
+  const envP = ENVS.filter(e => e.tipo !== "Pallet").reduce((a, e) => a + env(e.cod) / e.bxp, 0);
+  p.append(el("div", {class: "tiles"},
+    tile(`Paletas CHEP · ${fechaCorta(M.corte)}`, fInt(s[2777].fin), `inicio del mes ${fInt(s[2777].ini)} · ${s[2777].net >= 0 ? "+" : ""}${fInt(s[2777].net)} en el mes`),
+    tile("CHEP enviadas a la paletera", fInt(env(2777)), `en ${mesTxt(m)} (ENV.VACIOS)`),
+    tile("Botellas en stock", nf0.format(botP) + " pallets", `${fInt(ENVS.filter(e => e.tipo === "Botella").reduce((a, e) => a + (s[e.cod].fin || 0), 0))} cajones`),
+    tile("Barriles en stock", nf1.format(barP) + " pallets", `${fInt(ENVS.filter(e => e.tipo === "Barril").reduce((a, e) => a + (s[e.cod].fin || 0), 0))} barriles`),
+    tile("Envases enviados a planta", nf0.format(envP) + " pallets", `en ${mesTxt(m)} · botellas y barriles`)));
+  // tabla por envase: stock inicial + movimientos por tipo = stock final
+  const tipos = [...new Set(M.mov.map(r => r[1]))].sort((a, b) => Math.abs(M.mov.filter(r => r[1] === b).reduce((s, r) => s + r[4], 0)) - Math.abs(M.mov.filter(r => r[1] === a).reduce((s, r) => s + r[4], 0)));
+  const T = el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Envase"), el("th", {}, "SKU"), el("th", {}, "Stock inicial"),
+    ...tipos.map(t => el("th", {title: t}, envTipo(t))), el("th", {}, "Stock final"))),
+    el("tbody", {}, ...ENVS.map(e => el("tr", {}, el("td", {style: "text-align:left"}, el("b", {}, e.n), el("span", {class: "nota", style: "margin:0"}, " · " + e.tipo)), el("td", {}, e.cod),
+      el("td", {class: "num"}, envFmt(s[e.cod].ini == null ? null : envVal(e, s[e.cod].ini))),
+      ...tipos.map(t => { const v = sum(e.cod, r => r[1] === t); return el("td", {class: "num", style: v < 0 ? "color:#d64545" : v > 0 ? "color:#2fae6b" : ""}, v ? (v > 0 ? "+" : "") + envFmt(envVal(e, v)) : ""); }),
+      el("td", {class: "num"}, el("b", {}, envFmt(s[e.cod].fin == null ? null : envVal(e, s[e.cod].fin))))))));
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Movimientos de ${mesTxtLargo(m).toLowerCase()}`, el("span", {class: "sub"}, ` · Casa central · hasta el ${fechaCorta(M.corte)}`)),
+    el("div", {class: "tw", style: "max-height:none"}, T), el("div", {class: "nota"}, "En verde lo que entra, en rojo lo que sale. Stock inicial + movimientos = stock final (el de Chess al cierre del mes o al último día bajado).")));
+  // evolución del stock al cierre de cada mes
+  const ms = envMeses().slice(-13);
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Stock al cierre de cada mes", el("span", {class: "sub"}, " · el mes en curso, al último día bajado")),
+    el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Envase"), ...ms.map(x => el("th", {}, mesTxt(x))))),
+      el("tbody", {}, ...ENVS.map(e => el("tr", {}, el("td", {style: "text-align:left"}, e.n), ...ms.map(x => el("td", {class: "num"}, envFmt(S[x][e.cod].fin == null ? null : envVal(e, S[x][e.cod].fin)))))))))));
+  return p;
+}};
+// ---------- Cruce con planta: enviados (Kardex) vs utilizados en despachos (planilla de Belén)
+PAGINAS.env_cruce = {t: "Cruce con planta", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  cargarBelu();
+  p.append(ayudaEnv());
+  if (!envMeses().length) { p.append(sinEnvases()); return p; }
+  p.append(envBarra());
+  const m = ST.envMes, M = ENVM.meses[m], B = ENVM.belu;
+  if (!B) { p.append(el("div", {class: "card"}, "Leyendo la planilla de Belén…")); return p; }
+  if (ENVM.beluErr) p.append(el("div", {class: "aviso-box amar"}, el("b", {}, "No pude leer la planilla de Belén"), ` (${ENVM.beluErr}). Para que el tablero la lea, la planilla tiene que estar compartida como “Cualquier persona con el enlace · Lector”. `,
+    el("a", {href: BELU_URL, target: "_blank"}, "Abrir la planilla ↗"), ". Mientras tanto, abajo se ven solo los envíos del Kardex."));
+  const hoy = new Date().toISOString().slice(0, 10);
+  const dias = new Set(), envD = {}, utiD = {}, prevD = {};
+  for (const [d, t, , cod, b, u] of M.mov) if (t === "ENV.VACIOS" && ENV_IDX.has(cod)) { const f = `${m}-${String(d).padStart(2, "0")}`; dias.add(f); envD[f + cod] = (envD[f + cod] || 0) - envBu(ENV_IDX.get(cod), b, u); }
+  for (const x of B.desp) if (x.cuenta && x.f.slice(0, 7) === m && ENV_IDX.has(x.env)) { dias.add(x.f); const k = x.f + x.env; if (x.f > hoy) prevD[k] = (prevD[k] || 0) + x.uti; else utiD[k] = (utiD[k] || 0) + x.uti; }
+  const D2 = [...dias].sort(), envs = ENVS.filter(e => e.tipo !== "Pallet");
+  // resumen por envase
+  const tot = e => { let en = 0, ut = 0, pr = 0; for (const f of D2) { en += envD[f + e.cod] || 0; ut += utiD[f + e.cod] || 0; pr += prevD[f + e.cod] || 0; } return {en, ut, pr, dif: en - ut}; };
+  p.append(el("div", {class: "card"}, el("h3", {}, `Enviados vs. utilizados · ${mesTxtLargo(m).toLowerCase()}`, el("span", {class: "sub"}, B.act ? ` · planilla de Belén actualizada ${B.act}` : "")),
+    el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Envase", "Enviados a planta", "Utilizados en despachos", "Saldo (enviados − utilizados)", "Previstos (despachos que vienen)", "Saldo con previstos"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+      el("tbody", {}, ...envs.map(e => { const t = tot(e); const col = v => v < 0 ? "color:#d64545" : v > 0 ? "color:#2fae6b" : "";
+        return el("tr", {}, el("td", {style: "text-align:left"}, el("b", {}, e.n), el("span", {class: "nota", style: "margin:0"}, ` · ${e.cod}`)), el("td", {class: "num"}, envFmt(envVal(e, t.en))), el("td", {class: "num"}, envFmt(envVal(e, t.ut))),
+          el("td", {class: "num", style: col(t.dif)}, el("b", {}, envFmt(envVal(e, t.dif)))), el("td", {class: "num"}, t.pr ? envFmt(envVal(e, t.pr)) : ""), el("td", {class: "num", style: col(t.dif - t.pr)}, envFmt(envVal(e, t.dif - t.pr)))); })))),
+    el("div", {class: "nota"}, "Enviados: ENV.VACIOS del Kardex de Chess. Utilizados: despachos de planta de la planilla de Belén que se cuentan (FACTURADO, DESPACHADA y FACTURACIÓN; no ANULADA ni NR). Previstos: despachos con fecha posterior a hoy. Saldo positivo = mandamos más envase del que usaron los despachos.")));
+  // día por día, un bloque por envase
+  const sel = ST.envCruce && envs.some(e => e.cod === ST.envCruce) ? ST.envCruce : envs[0].cod, e = ENV_IDX.get(sel);
+  let acc = 0;
+  const filas = D2.map(f => { const en = envD[f + sel] || 0, ut = utiD[f + sel] || 0, pr = prevD[f + sel] || 0; acc += en - ut - pr; return {f, en, ut, pr, acc}; }).filter(x => x.en || x.ut || x.pr);
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Cruce día por día", el("span", {class: "sub"}, " · como el “Cruce diario” de Belén")),
+    el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Envase"), seg(envs.map(x => [x.cod, x.n]), sel, v => ST.envCruce = v)),
+    filas.length ? el("div", {class: "tw", style: "max-height:520px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Fecha", "", "Enviados", "Utilizados", "Diferencia", "Saldo acumulado"].map((t, j) => el("th", {style: j < 2 ? "text-align:left" : ""}, t)))),
+      el("tbody", {}, ...filas.map(x => el("tr", {style: x.pr ? "color:#8a94a6" : ""}, el("td", {style: "text-align:left"}, fechaCorta(x.f)), el("td", {style: "text-align:left"}, x.pr ? "Previsto" : "Real"),
+        el("td", {class: "num"}, x.en ? envFmt(envVal(e, x.en)) : ""), el("td", {class: "num"}, x.ut || x.pr ? envFmt(envVal(e, x.ut + x.pr)) : ""),
+        el("td", {class: "num"}, envFmt(envVal(e, x.en - x.ut - x.pr))), el("td", {class: "num", style: x.acc < 0 ? "color:#d64545" : ""}, el("b", {}, envFmt(envVal(e, x.acc))))))))) : el("div", {class: "nota"}, "Sin envíos ni despachos de este envase en el mes.")));
+  // despachos de planta del mes (de la planilla)
+  const dm = B.desp.filter(x => x.f.slice(0, 7) === m).map(x => ({...x, _txt: [x.dep, x.ord, x.skuP, x.des, x.est].join(" ")}));
+  if (dm.length) p.append(tablaPlana("env_desp", "Despachos de planta del mes", " · planilla de Belén", [
+    {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Planta", get: x => x.dep, asc: true}, {t: "Orden", get: x => x.ord, asc: true},
+    {t: "Producto", get: x => `${x.skuP} - ${x.des}`, asc: true}, {t: "Estado", get: x => x.est, asc: true}, {t: "Paletas", get: x => x.pal, num: true, fmt: v => nf0.format(v)},
+    {t: "Bultos", get: x => x.bped, num: true, fmt: v => nf0.format(v)}, {t: "Envase", get: x => ENV_IDX.get(x.env)?.n || x.env, asc: true},
+    {t: "Envase utilizado", get: x => x.uti, num: true, fmt: v => nf0.format(v)}, {t: "Se cuenta", get: x => x.cuenta ? "Sí" : "No", asc: true},
+  ], dm, {orden: 0, asc: true, archivo: "Despachos de planta " + m, alto: 520, estilo: "margin-top:14px"}));
+  return p;
+}};
+// ---------- Movimientos del Kardex (detalle) y envíos por comprobante
+PAGINAS.env_mov = {t: "Movimientos", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  if (!envMeses().length) { p.append(sinEnvases()); return p; }
+  p.append(envBarra());
+  const m = ST.envMes, M = ENVM.meses[m];
+  // envíos a planta/paletera por comprobante (como la hoja "Por comprobante" de Belén)
+  const comp = new Map();
+  for (const [d, t, n, cod, b, u] of M.mov) if (t === "ENV.VACIOS") { const k = n, o = comp.get(k) || {f: `${m}-${String(d).padStart(2, "0")}`, n, c: {}}; o.c[cod] = (o.c[cod] || 0) - envBu(ENV_IDX.get(cod), b, u); comp.set(k, o); }
+  const lc = [...comp.values()].sort((a, b) => a.f.localeCompare(b.f) || a.n - b.n);
+  if (lc.length) {
+    const pal = o => ENVS.filter(e => e.tipo !== "Pallet").reduce((s, e) => s + (o.c[e.cod] || 0) / e.bxp, 0);
+    p.append(el("div", {class: "card"}, el("h3", {}, "Envíos a planta y paletera por comprobante", el("span", {class: "sub"}, ` · ${mesTxtLargo(m).toLowerCase()} · en bultos`)),
+      el("div", {class: "tw", style: "max-height:480px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Fecha"), el("th", {style: "text-align:left"}, "Comprobante"), ...ENVS.map(e => el("th", {}, e.n)), el("th", {}, "Pallets de envases"))),
+        el("tbody", {}, ...lc.map(o => el("tr", {}, el("td", {style: "text-align:left"}, fechaCorta(o.f)), el("td", {style: "text-align:left"}, `ENV.VACIOS-${String(o.n).padStart(8, "0")}`),
+          ...ENVS.map(e => el("td", {class: "num"}, o.c[e.cod] ? nf0.format(o.c[e.cod]) : "")), el("td", {class: "num"}, el("b", {}, nf1.format(pal(o)))))),
+          el("tr", {class: "r34-k"}, el("td", {style: "text-align:left"}, el("b", {}, "Total")), el("td", {}, `${lc.length} envíos`), ...ENVS.map(e => el("td", {class: "num"}, el("b", {}, nf0.format(lc.reduce((s, o) => s + (o.c[e.cod] || 0), 0))))),
+            el("td", {class: "num"}, el("b", {}, nf1.format(lc.reduce((s, o) => s + pal(o), 0))))))))));
+  }
+  const det = M.mov.map(([d, t, n, cod, b, u]) => { const e = ENV_IDX.get(cod); return {f: `${m}-${String(d).padStart(2, "0")}`, t, n, e, b, u, bu: envBu(e, b, u), _txt: `${e?.n} ${t} ${n}`}; });
+  p.append(tablaPlana("env_det", "Todos los movimientos de envases", ` · Kardex de Casa central · ${mesTxtLargo(m).toLowerCase()}`, [
+    {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Envase", get: x => x.e?.n || "", asc: true}, {t: "Movimiento", get: x => envTipo(x.t), asc: true},
+    {t: "Comprobante", get: x => `${x.t}-${String(x.n).padStart(8, "0")}`, asc: true}, {t: "Bultos", get: x => x.b, num: true, fmt: v => nf0.format(v)},
+    {t: "Unidades", get: x => x.u, num: true, fmt: v => v ? nf0.format(v) : ""}, {t: "Pallets", get: x => x.e ? x.bu / x.e.bxp : 0, num: true, fmt: v => nf1.format(v)},
+  ], det, {orden: 0, asc: false, archivo: "Movimientos envases " + m, alto: 620, estilo: "margin-top:14px", nota: "Con signo: positivo entra al depósito, negativo sale."}));
+  return p;
+}};
+
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_mov"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
