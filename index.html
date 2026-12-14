@@ -278,6 +278,10 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .mm-barra{display:grid;grid-template-columns:260px 1fr 170px;gap:10px;align-items:center;font-size:12.5px}
 .mm-bb{background:#f1f3f6;border-radius:4px;height:14px;overflow:hidden}.mm-bb i{display:block;height:100%;border-radius:4px}
 .mm-bv{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.r34{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:8px 0}
+.r34-i{border:1px solid var(--line);border-left:5px solid;border-radius:8px;padding:8px 10px;background:#fff}
+.r34-t{font-size:13px}.r34-e{float:right;font-weight:600;font-size:12px}
+.tt tr.r34-k td{font-weight:600;background:#fafbfc}.tt tr.r34-rec td{color:#2fae6b}.tt tr.r34-nueva td{background:#fffaf2}
 </style>
 </head>
 <body>
@@ -401,7 +405,7 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 const D = {};
 const ST = (() => { const def = {pag: "kpi", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia", mUni: "pe", mPre: "lista"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda, m34Ayuda: ST.m34Ayuda, m34u: ST.m34u})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -1718,8 +1722,9 @@ async function cargarMermas() {
   if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, motPri: j.motPri || {}, listo: true}); return; }
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
-  const [meta, stock, ldpIdx, mot, ped, motPri] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas"), get(COL_CFG, "motivos_pri")]);
+  const [meta, stock, ldpIdx, mot, ped, motPri, met34, acc34] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas"), get(COL_CFG, "motivos_pri"), get(COL_CFG, "metas_34"), get(COL_CFG, "acciones_34")]);
   MM.motPri = motPri?.m || {};
+  MM.metas34 = met34 || {}; MM.acc34 = acc34?.l || [];
   MM.pedido = ped || {};
   const meses = Object.keys(meta?.meses || {}).sort();
   const docs = await Promise.all(meses.map(m => get(COL_DEP, "mm_" + m)));
@@ -1960,6 +1965,179 @@ function paretoMermas(fs, sel) {
     nota: "En rojo, los artículos que explican el 80% de lo perdido: atacando esos se resuelve la mayor parte."});
 }
 
+// ---------- página: 3.4 Registro y Prevención de Pérdidas (DPO, mandatorio)
+// Junta en una sola página lo que pide el Handbook 3.4: códigos de motivo (R3.4.1), WQI/FGLI/SCL (R3.4.2),
+// análisis de Pareto (R3.4.3) y plan de acción con comparación contra la meta (R3.4.4).
+const COD34 = [
+  {k: "pick", t: "Rotura en picking (ayudante)", g: "rotura", d: "Envíos al PRI clasificados como rotura de picking / ayudante"},
+  {k: "auto", t: "Rotura por autoelevador", g: "rotura", d: "Envíos al PRI clasificados como rotura de autoelevador"},
+  {k: "inter", t: "Rotura interplanta (incidente)", g: "rotura", d: "Envíos al PRI clasificados como incidente de interplanta"},
+  {k: "ensx", t: "Rotura en almacén sin clasificar", g: "rotura", d: "Envíos al PRI que todavía no tienen motivo"},
+  {k: "des", t: "Rotura / faltante en la entrega (calle)", g: "rotura", d: "Descargas de camión que entran al PRI"},
+  {k: "obs", t: "Obsolescencia / derrame", g: "perdida", d: "Lo que entra al Derrame desde casa central (lo que llega desde el PRI ya se contó como rotura)"},
+  {k: "inv", t: "Diferencias de inventario", g: "perdida", d: "Faltantes menos sobrantes de los recuentos"},
+  {k: "cons", t: "Consumo interno", g: "perdida", d: "Consumo interno desde casa central (el del PRI ya se contó como rotura)"},
+  {k: "recu", t: "Recuperado (resta)", g: "recupero", d: "Lo que vuelve del PRI o bloqueado a casa central: se descuenta porque no se perdió"},
+];
+const MOTIVOS_PRI = {pick: "Rotura de picking (ayudante)", auto: "Rotura por autoelevador", inter: "Incidente de interplanta (rotura)", otro: "Otro"};
+function codigo34(f) {
+  if (f.cat === "ingpri") { if (/^DESCARGA/.test(f.tipo)) return "des"; const m = MM.motPri[f.nro]?.m; return m === "pick" || m === "auto" || m === "inter" ? m : "ensx"; }
+  if (f.cat === "derrame") return f.desde === 4 || f.desde === 6 ? null : "obs";
+  if (f.cat === "difinv") return "inv";
+  if (f.cat === "consumo") return f.dep === 4 || f.dep === 6 ? null : "cons";
+  if (f.cat === "recup") return "recu";
+  return null;
+}
+function datos34() {
+  const ms = mmMeses(), R = {};
+  for (const m of ms) {
+    const r = {hl: {}, pe: {}, bu: {}, hlVen: 0, buVen: 0};
+    for (const c of COD34) { r.hl[c.k] = 0; r.pe[c.k] = 0; r.bu[c.k] = 0; }
+    for (const f of clasificarMes(MM.meses[m])) { const k = codigo34(f); if (!k) continue; const s = k === "recu" ? -1 : 1; r.hl[k] += s * f.hl; r.pe[k] += s * f.pe; r.bu[k] += s * f.bu; }
+    if (D.V[m]) for (const [a, h] of D.V[m].hl) { r.hlVen += h; const hb = D.A[a]?.hlB; if (hb > 0) r.buVen += h / hb; }
+    const S = (o, g) => COD34.filter(c => !g || c.g === g).reduce((s, c) => s + o[c.k], 0);
+    r.rotAlmHL = r.hl.pick + r.hl.auto + r.hl.inter + r.hl.ensx;
+    r.rotTotHL = r.rotAlmHL + r.hl.des; r.rotTotPe = r.pe.pick + r.pe.auto + r.pe.inter + r.pe.ensx + r.pe.des;
+    r.fgli = S(r.hl); r.scl = S(r.pe);
+    r.wqi = r.hlVen > 0 ? r.rotAlmHL / r.hlVen * 1e6 : null;
+    r.pickRatio = r.buVen > 0 ? r.bu.pick / r.buVen * 1e6 : null;
+    const ens = clasificarMes(MM.meses[m]).filter(f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo));
+    const der = clasificarMes(MM.meses[m]).filter(f => f.cat === "derrame");
+    const hlE = ens.reduce((s, f) => s + f.hl, 0), hlD = der.reduce((s, f) => s + f.hl, 0);
+    r.clasif = hlE + hlD > 0 ? (ens.filter(f => MM.motPri[f.nro]?.m).reduce((s, f) => s + f.hl, 0) + der.filter(f => MM.mot[f.nro]?.m).reduce((s, f) => s + f.hl, 0)) / (hlE + hlD) : 1;
+    R[m] = r;
+  }
+  return R;
+}
+const SEM = {ok: ["✅", "Cumple", "#2fae6b"], med: ["🟡", "Parcial", "#d9a300"], no: ["🔴", "Falta", "#d64545"]};
+PAGINAS.mm_34 = {t: "3.4 Registro y Prevención de Pérdidas (M)", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  p.append(ayuda34());
+  if (!mmMeses().length) { p.append(sinBajadaMermas()); return p; }
+  p.append(barraActualizar());
+  const ms = mmMeses(), R = datos34(), META = MM.metas34 || {}, ACC = MM.acc34 || [];
+  const hoy = new Date().toISOString().slice(0, 7), cerr = ms.filter(m => m < hoy), ult = cerr.slice(-1)[0] || ms.slice(-1)[0], ant = ms[ms.indexOf(ult) - 1];
+  const U = R[ult];
+  // ---- estado de los 4 requisitos
+  const r1 = U.clasif >= 0.9 ? "ok" : U.clasif >= 0.5 ? "med" : "no";
+  const r2 = "ok";
+  const r3 = r1 === "no" ? "med" : "ok";
+  const desde4 = ms.slice(-4)[0] || ult;
+  const accRec = ACC.filter(a => (a.fecha || "").slice(0, 7) >= desde4);
+  const mejora = META.fgli > 0 ? U.fgli <= META.fgli : ant ? U.fgli <= R[ant].fgli : false;
+  const r4 = accRec.length && mejora ? "ok" : accRec.length || mejora ? "med" : "no";
+  const otros = [r2, r3, r4].filter(x => x !== "ok").length;
+  const nota = r1 !== "ok" ? 0 : otros === 0 ? 5 : otros === 1 ? 3 : otros === 2 ? 1 : 0;
+  const req = [
+    ["R3.4.1", "Pérdidas explicadas con códigos de motivo", r1, `${fPct(U.clasif)} de los HL de rotura en almacén y derrame de ${mesTxt(ult)} tienen motivo cargado (meta: 90%+). Se clasifican en “Movimientos y motivos”.`],
+    ["R3.4.2", "Todas las pérdidas reportadas en WQI, FGLI y SCL", r2, "Los tres salen solos de la bajada del Kardex (abajo, mes por mes)."],
+    ["R3.4.3", "Se analizan los KPIs", r3, "Pareto por código de motivo y por artículo, con evolución mensual. Para que el análisis sirva, R3.4.1 tiene que estar completo."],
+    ["R3.4.4", "Plan de acción y mejora vs LY / meta", r4, `${accRec.length} acciones cargadas en los últimos 4 meses · FGLI ${mesTxt(ult)} ${fHL(U.fgli)} HL ${META.fgli > 0 ? `vs meta ${fHL(META.fgli)}` : ant ? `vs ${fHL(R[ant].fgli)} de ${mesTxt(ant)} (sin meta cargada)` : ""} → ${mejora ? "mejora" : "no mejora"}.`],
+  ];
+  p.append(el("div", {class: "card"}, el("h3", {}, "Cómo estamos para la auditoría", el("span", {class: "sub"}, ` · mes evaluado: ${mesTxt(ult)} · puntaje estimado ${nota} de 5`)),
+    el("div", {class: "r34"}, ...req.map(([c, t, e, d]) => el("div", {class: "r34-i", style: `border-left-color:${SEM[e][2]}`},
+      el("div", {class: "r34-t"}, el("b", {}, c), " ", t, el("span", {class: "r34-e", style: `color:${SEM[e][2]}`}, ` ${SEM[e][0]} ${SEM[e][1]}`)), el("div", {class: "nota", style: "margin:4px 0 0"}, d)))),
+    el("div", {class: "nota"}, "Puntaje del Handbook: 5 = todos los requisitos · 3 = R3.4.1 y falta uno · 1 = R3.4.1 y faltan dos · 0 = no se cumple R3.4.1 o faltan tres. Es una estimación: el auditor revisa la documentación.")));
+  // ---- KPIs
+  const lastSCL = U.scl, varTxt = (a, b) => b ? `${a <= b ? "▼" : "▲"} ${fPct(Math.abs(a - b) / Math.abs(b || 1))} vs ${mesTxt(ant)}` : "";
+  p.append(el("div", {class: "tiles"},
+    tile(`WQI ${mesTxt(ult)} (ppm)`, U.wqi == null ? "–" : nf0.format(U.wqi), `rotura en almacén ÷ HL despachados × 10⁶${META.wqi > 0 ? ` · meta ${nf0.format(META.wqi)}` : ""}`, META.wqi > 0 ? (U.wqi <= META.wqi ? "mm-verde" : "mm-rojo") : ""),
+    tile(`FGLI ${mesTxt(ult)} (HL)`, fHL(U.fgli), `HL perdidos · ${ant ? varTxt(U.fgli, R[ant].fgli) : ""}${META.fgli > 0 ? ` · meta ${fHL(META.fgli)}` : ""}`, META.fgli > 0 ? (U.fgli <= META.fgli ? "mm-verde" : "mm-rojo") : ""),
+    tile(`SCL ${mesTxt(ult)} ($)`, fMonK(lastSCL), `pérdidas en $ (precio de lista) · ${ant ? varTxt(U.scl, R[ant].scl) : ""}${META.scl > 0 ? ` · meta ${fMonK(META.scl)}` : ""}`, META.scl > 0 ? (U.scl <= META.scl ? "mm-verde" : "mm-rojo") : ""),
+    tile("Costo total de rotura", fMonK(U.rotTotPe), `${fHL(U.rotTotHL)} HL · almacén + entrega`),
+    tile("Rotura picking / mov. picking", U.pickRatio == null ? "–" : nf0.format(U.pickRatio) + " ppm", "bultos rotos en picking ÷ bultos despachados"),
+    tile("Rotura por autoelevador", fHL(U.hl.auto) + " HL", fMonK(U.pe.auto)),
+    tile("Rotura por ayudante", fHL(U.hl.pick) + " HL", fMonK(U.pe.pick))));
+  // ---- tabla mes a mes
+  const fila = (t, fn, fmt, cls) => el("tr", {class: cls || ""}, el("td", {style: "text-align:left"}, t), ...ms.map(m => el("td", {class: "num"}, fmt(fn(R[m])))));
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.2 · KPIs mes a mes", el("span", {class: "sub"}, " · diciembre parcial hasta el último día bajado")),
+    el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
+      el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Indicador"), ...ms.map(m => el("th", {}, mesTxt(m))))),
+      el("tbody", {},
+        fila("WQI (ppm)", r => r.wqi, v => v == null ? "–" : nf0.format(v), "r34-k"),
+        fila("FGLI (HL perdidos)", r => r.fgli, fHL, "r34-k"),
+        fila("SCL ($ perdidos)", r => r.scl, fMonK, "r34-k"),
+        fila("Costo total de rotura ($)", r => r.rotTotPe, fMonK),
+        fila("Rotura picking / mov. picking (ppm)", r => r.pickRatio, v => v == null ? "–" : nf0.format(v)),
+        fila("HL despachados (base del WQI)", r => r.hlVen, fHL),
+        fila("% de HL con motivo (R3.4.1)", r => r.clasif, fPct))))));
+  // ---- apertura por código de motivo (R3.4.1) en HL y $
+  const uni = ST.m34u || "hl";
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.1 · Apertura por código de motivo", el("span", {class: "sub"}, " · cada pérdida se cuenta una sola vez")),
+    el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Ver en"), seg([["hl", "HL"], ["pe", "$"], ["bu", "Bultos"]], uni, v => ST.m34u = v)));
+  const fu = v => uni === "pe" ? fMonK(v) : uni === "bu" ? nf1.format(v) : fHL(v);
+  const totU = m => COD34.reduce((s, c) => s + R[m][uni][c.k], 0);
+  const filasCod = COD34.map(c => el("tr", {class: c.k === "recu" ? "r34-rec" : ""},
+    el("td", {style: "text-align:left", title: c.d}, c.t, el("div", {class: "nota", style: "margin:2px 0 0"}, c.d)),
+    ...ms.map(m => el("td", {class: "num"}, fu(R[m][uni][c.k]))),
+    el("td", {class: "num"}, el("b", {}, fu(ms.reduce((s, m) => s + R[m][uni][c.k], 0))))));
+  const filaTot = el("tr", {class: "r34-k"}, el("td", {style: "text-align:left"}, el("b", {}, uni === "hl" ? "FGLI (total)" : uni === "pe" ? "SCL (total)" : "Total bultos")),
+    ...ms.map(m => el("td", {class: "num"}, el("b", {}, fu(totU(m))))), el("td", {class: "num"}, el("b", {}, fu(ms.reduce((s, m) => s + totU(m), 0)))));
+  card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Código de motivo"), ...ms.map(m => el("th", {}, mesTxt(m))), el("th", {}, "Total"))),
+    el("tbody", {}, ...filasCod, filaTot))));
+  // pareto por código (todo el período)
+  const tot = COD34.filter(c => c.k !== "recu").map(c => [c, ms.reduce((s, m) => s + R[m][uni][c.k], 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const T = tot.reduce((s, x) => s + x[1], 0); let acc = 0;
+  card.append(el("h3", {style: "margin-top:14px"}, "R3.4.3 · Pareto por código de motivo", el("span", {class: "sub"}, ` · ${rangoTxt(ms)}`)),
+    el("div", {class: "mm-par"}, ...tot.map(([c, v]) => { acc += v; return el("div", {class: "mm-barra"}, el("span", {class: "mm-bt"}, c.t),
+      el("span", {class: "mm-bb"}, el("i", {style: `width:${T ? v / T * 100 : 0}%;background:${acc / T <= 0.8 || acc - v === 0 ? "#d64545" : "#e8a3a3"}`})), el("span", {class: "mm-bv"}, `${fu(v)} · ${fPct(v / T)} · acum. ${fPct(acc / T)}`)); })),
+    el("div", {class: "nota"}, "En rojo fuerte, los motivos que explican el 80% de la pérdida: ahí van las acciones del plan. El Pareto por artículo está en Resumen."));
+  p.append(card);
+  // ---- R3.4.4 metas + plan de acción
+  p.append(plan34(ms, R, ult));
+  return p;
+}};
+function plan34(ms, R, ult) {
+  const META = MM.metas34 || {}, ACC = MM.acc34 || [];
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.4 · Metas y plan de acción", el("span", {class: "sub"}, " · lo que se hace para bajar las pérdidas")));
+  const mi = (k, ph) => el("input", {class: "inp", type: "number", step: "any", value: META[k] ?? "", placeholder: ph, style: "width:110px;min-width:0", disabled: !D.esAdmin, "data-k": k});
+  const metas = el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Meta mensual"), "WQI (ppm) ", mi("wqi", "ej. 500"), " FGLI (HL) ", mi("fgli", "ej. 100"), " SCL ($) ", mi("scl", "ej. 5000000"));
+  if (D.esAdmin) metas.append(el("button", {class: "btn", style: "margin:0", onclick: async () => {
+    const n = {}; metas.querySelectorAll("input[data-k]").forEach(i => { if (i.value !== "") n[i.dataset.k] = +i.value; });
+    if (await guardarCfg("metas_34", n, "Metas guardadas.")) { MM.metas34 = n; refrescar(); } }}, "Guardar metas"));
+  card.append(metas, el("div", {class: "nota"}, "El Handbook pide que los resultados mejoren contra el año anterior (LY) o el presupuesto. Como no hay datos del año pasado en el tablero, se compara contra esta meta (o contra el mes anterior si no hay meta)."));
+  const accs = ACC.slice().sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
+  const tabla = el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Fecha", "Código de motivo", "Problema / causa raíz", "Acción", "Responsable", "Vence", "Estado", ""].map(t => el("th", {style: "text-align:left"}, t)))));
+  const tb = el("tbody");
+  const guardarAcc = async lista => { if (await guardarCfg("acciones_34", {l: lista}, "Plan de acción guardado.")) { MM.acc34 = lista; refrescar(); } };
+  for (const a of accs) tb.append(el("tr", {}, el("td", {}, fechaCorta(a.fecha)), el("td", {}, COD34.find(c => c.k === a.cod)?.t || a.cod || ""), el("td", {style: "text-align:left"}, a.prob || ""),
+    el("td", {style: "text-align:left"}, a.acc || ""), el("td", {}, a.resp || ""), el("td", {}, a.vence ? fechaCorta(a.vence) : ""),
+    el("td", {}, D.esAdmin ? (() => { const s = el("select", {class: "inp", style: "min-width:0"}, ...["Abierta", "En curso", "Cerrada"].map(x => el("option", {value: x}, x))); s.value = a.est || "Abierta";
+      s.onchange = () => guardarAcc(ACC.map(x => x.id === a.id ? {...x, est: s.value} : x)); return s; })() : a.est || "Abierta"),
+    el("td", {}, D.esAdmin ? el("button", {class: "limpiar", onclick: () => confirm("¿Borrar esta acción?") && guardarAcc(ACC.filter(x => x.id !== a.id))}, "borrar") : "")));
+  if (D.esAdmin) {
+    const f = {cod: el("select", {class: "inp", style: "min-width:0;max-width:200px"}, ...COD34.filter(c => c.k !== "recu").map(c => el("option", {value: c.k}, c.t))),
+      prob: el("input", {class: "inp", placeholder: "qué pasa y por qué", style: "min-width:0;width:100%"}), acc: el("input", {class: "inp", placeholder: "qué se va a hacer", style: "min-width:0;width:100%"}),
+      resp: el("input", {class: "inp", placeholder: "quién", style: "min-width:0;width:110px"}), vence: el("input", {class: "inp", type: "date", style: "min-width:0"})};
+    const top = tot34(ms, R); if (top) f.cod.value = top;
+    tb.append(el("tr", {class: "r34-nueva"}, el("td", {}, "nueva"), el("td", {}, f.cod), el("td", {}, f.prob), el("td", {}, f.acc), el("td", {}, f.resp), el("td", {}, f.vence), el("td", {}, "Abierta"),
+      el("td", {}, el("button", {class: "btn prim", style: "margin:0", onclick: () => { if (!f.acc.value.trim()) return mostrarAviso("Escribí la acción.", "warn");
+        guardarAcc(ACC.concat([{id: Date.now().toString(36), fecha: new Date().toISOString().slice(0, 10), cod: f.cod.value, prob: f.prob.value.trim(), acc: f.acc.value.trim(), resp: f.resp.value.trim(), vence: f.vence.value, est: "Abierta", por: FB?.a?.currentUser?.email || ""}])); }}, "Agregar"))));
+  }
+  tabla.append(tb);
+  card.append(el("div", {class: "tw", style: "max-height:none;margin-top:8px"}, tabla));
+  if (!accs.length && !D.esAdmin) card.append(el("div", {class: "nota"}, "Todavía no hay acciones cargadas."));
+  card.append(el("div", {class: "nota"}, "Ejemplos de acciones: capacitación de picking en la cancha con más rotura, revisar el film/paletizado de un proveedor (interplanta), FEFO en un SKU que se vence, control de puertas en la carga. El auditor pide ver acciones de los últimos 4 meses."));
+  return card;
+}
+function tot34(ms, R) { let best = null, bv = 0; for (const c of COD34) { if (c.k === "recu") continue; const v = ms.reduce((s, m) => s + R[m].hl[c.k], 0); if (v > bv) { bv = v; best = c.k; } } return best; }
+function ayuda34() {
+  const d = el("details", {class: "ayuda"}, el("summary", {}, "📖 Qué pide el DPO en el 3.4, cómo se mide y para qué sirve"),
+    el("div", {class: "ayuda-g"},
+      el("div", {}, el("b", {}, "Para qué sirve"), el("div", {}, "El 3.4 es un punto mandatorio del pilar Almacén. Busca que el depósito proteja el producto de pérdidas inexplicadas: medir cuánto se pierde, en HL y en plata, saber por qué, y hacer algo para que baje. Los objetivos del Handbook: supervisar cómo se manipula la mercadería, calcular el valor de las pérdidas y darle visibilidad a la gestión.")),
+      el("div", {}, el("b", {}, "WQI · Índice de Calidad del Almacén"), el("div", {}, "Roturas del almacén en partes por millón: HL rotos en el depósito ÷ HL despachados × 1.000.000. Acá: envíos de casa central al PRI (ENS) ÷ HL vendidos del mes.")),
+      el("div", {}, el("b", {}, "FGLI · HL perdidos"), el("div", {}, "Toda la pérdida de producto terminado en HL. Acá: rotura en almacén (ENS al PRI) + rotura/faltante de la calle (DES al PRI) + derrame desde casa central + diferencias de inventario + consumo interno desde casa central − lo recuperado. Cada pérdida se cuenta una sola vez: lo que pasa del PRI al derrame ya se contó cuando entró al PRI.")),
+      el("div", {}, el("b", {}, "SCL · Pérdidas de la cadena de suministro"), el("div", {}, "Lo mismo que el FGLI pero en plata, para ver cuánto le pega al resultado. Acá se valoriza con el precio de lista de la LDP cargada.")),
+      el("div", {}, el("b", {}, "Las 4 aperturas que pide"), el("div", {}, "1) Costo total de rotura · 2) Rotura en picking ÷ movimiento en picking · 3) Rotura por operador de autoelevador · 4) Rotura por ayudante. Las 3 y 4 salen de clasificar cada envío al PRI (Movimientos y motivos).")),
+      el("div", {}, el("b", {}, "Requisitos y puntaje"), el("div", {}, "R3.4.1 pérdidas explicadas con códigos de motivo (rotura en stock y picking, diferencias de inventario, obsolescencia, robo, frescura) · R3.4.2 todo reportado en WQI, FGLI y SCL · R3.4.3 los KPIs se analizan (Pareto) · R3.4.4 hay plan de acción y los resultados mejoran vs año anterior o presupuesto (es importante mostrar avances en los últimos 4 meses). 5 = todo · 3 = R3.4.1 y falta uno · 1 = R3.4.1 y faltan dos · 0 = sin R3.4.1 o faltan tres.")),
+      el("div", {}, el("b", {}, "Qué revisa el auditor"), el("div", {}, "Que puedas mostrar y explicar las pérdidas por código de motivo, que estén en WQI/FGLI/SCL, que se sigan y analicen, que haya acciones (ej. obsolescencia por no cumplir FEFO) y que mejoren contra el año pasado o la meta. Todo es documental: esta página es la evidencia.")),
+      el("div", {}, el("b", {}, "Cómo usar esta página"), el("div", {}, "1) Clasificá los envíos al PRI y los derrames en “Movimientos y motivos”. 2) Mirá los KPIs y el Pareto. 3) Cargá metas y acciones para los motivos más grandes. 4) Revisalo una vez por mes (MCRS / reunión de resultados)."))));
+  if (ST.m34Ayuda) d.open = true;
+  d.addEventListener("toggle", () => { ST.m34Ayuda = d.open; guardarEstado(); });
+  return d;
+}
 // ---------- página: Stock frenado y derrame
 PAGINAS.mm_stock = {t: "Stock frenado y derrame", sinFiltros: true, r() {
   const p = el("div");
@@ -2024,13 +2202,12 @@ PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
   return p;
 }};
 // motivos por comprobante: derrame (DPO 3.4) y envíos al PRI (ENS: rotura de picking / interplanta)
-const MOTIVOS_PRI = {pick: "Rotura de picking", inter: "Incidente de interplanta (rotura)", otro: "Otro"};
 const CFG_MOT = {
   derrame: {t: "Motivos del derrame", sub: "DPO 3.4", MOT: MOTIVOS, key: "mot", doc: "motivos_mermas", col: "#d64545", filtro: f => f.cat === "derrame",
     vacio: "No entró nada al Derrame en el período.", nota: "Elegí el motivo de cada comprobante y tocá Guardar: así sale el Pareto por motivo que pide el DPO. Tocá un renglón para ver abajo qué artículos entraron."},
-  pri: {t: "Envíos al P.R.I desde casa central (ENS) · rotura de depósito", sub: "picking vs. interplanta", MOT: MOTIVOS_PRI, key: "motPri", doc: "motivos_pri", col: "#d9a300",
+  pri: {t: "Envíos al P.R.I desde casa central (ENS) · rotura de depósito", sub: "picking / autoelevador / interplanta", MOT: MOTIVOS_PRI, key: "motPri", doc: "motivos_pri", col: "#d9a300",
     filtro: f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo), vacio: "No hubo envíos al PRI en el período.",
-    nota: "Clasificá cada envío según el comentario que tiene en Chess (rotura de picking o incidente de interplanta). Tocá un renglón para ver abajo los artículos y bultos de ese envío. Las descargas de camión (DES) no van acá: son rotura/faltante de la calle."},
+    nota: "Clasificá cada envío según el comentario que tiene en Chess (rotura de picking/ayudante, autoelevador o incidente de interplanta). Con esto salen las aperturas del 3.4. Tocá un renglón para ver abajo los artículos y bultos de ese envío. Las descargas de camión (DES) no van acá: son rotura/faltante de la calle."},
 };
 function tarjetaMotivos(filas, C) {
   const docs = new Map();
@@ -2178,7 +2355,7 @@ function notaPagina(k) {
 
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "Mermas", ks: ["mm_res", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
