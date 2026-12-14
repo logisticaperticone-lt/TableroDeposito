@@ -2005,8 +2005,12 @@ PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
   // detalle de todos los movimientos
   const tipoSel = ST.mCat || "*";
   p.append(el("div", {class: "ctrl", style: "margin-top:14px"}, el("b", {class: "lb"}, "Ver"), seg([["*", "Todo"], ...Object.entries(CAT).map(([k, c]) => [k, c.t])], tipoSel, v => ST.mCat = v)));
-  const det = filas.filter(f => tipoSel === "*" || f.cat === tipoSel).map(f => ({...f, _txt: nomArt(f.cod, MM.meses[f.mes]?.nom) + " " + f.tipo + " " + f.nro}));
-  p.append(tablaPlana("mm_det", "Detalle de movimientos", rangoTxt(sel), [
+  const nroSel = ST.mNro && filas.some(f => f.nro === ST.mNro.nro && f.tipo === ST.mNro.tipo) ? ST.mNro : null;
+  if (nroSel) p.append(el("div", {class: "aviso-box", id: "mm-det-ancla", style: "margin-top:10px;display:flex;gap:10px;align-items:center"},
+    el("span", {}, "Mostrando solo el comprobante ", el("b", {}, `${nroSel.tipo}-${String(nroSel.nro).padStart(8, "0")}`), ` (${fechaCorta(nroSel.f)})`),
+    el("button", {class: "btn", style: "margin:0", onclick: () => { ST.mNro = null; refrescar(); }}, "Ver todos")));
+  const det = filas.filter(f => nroSel ? f.nro === nroSel.nro && f.tipo === nroSel.tipo : (tipoSel === "*" || f.cat === tipoSel)).map(f => ({...f, _txt: nomArt(f.cod, MM.meses[f.mes]?.nom) + " " + f.tipo + " " + f.nro}));
+  p.append(tablaPlana("mm_det", nroSel ? `Artículos del comprobante ${nroSel.tipo}-${String(nroSel.nro).padStart(8, "0")}` : "Detalle de movimientos", rangoTxt(sel), [
     {t: "Fecha", get: f => f.f, asc: false, fmt: v => fechaCorta(v)},
     {t: "Categoría", get: f => CAT[f.cat].t, asc: true},
     {t: "Comprobante", get: f => `${f.tipo}-${String(f.nro).padStart(8, "0")}`, asc: true},
@@ -2023,14 +2027,14 @@ PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
 const MOTIVOS_PRI = {pick: "Rotura de picking", inter: "Incidente de interplanta (rotura)", otro: "Otro"};
 const CFG_MOT = {
   derrame: {t: "Motivos del derrame", sub: "DPO 3.4", MOT: MOTIVOS, key: "mot", doc: "motivos_mermas", col: "#d64545", filtro: f => f.cat === "derrame",
-    vacio: "No entró nada al Derrame en el período.", nota: "Elegí el motivo de cada comprobante y tocá Guardar: así sale el Pareto por motivo que pide el DPO."},
+    vacio: "No entró nada al Derrame en el período.", nota: "Elegí el motivo de cada comprobante y tocá Guardar: así sale el Pareto por motivo que pide el DPO. Tocá un renglón para ver abajo qué artículos entraron."},
   pri: {t: "Envíos al P.R.I desde casa central (ENS) · rotura de depósito", sub: "picking vs. interplanta", MOT: MOTIVOS_PRI, key: "motPri", doc: "motivos_pri", col: "#d9a300",
     filtro: f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo), vacio: "No hubo envíos al PRI en el período.",
-    nota: "Clasificá cada envío según el comentario que tiene en Chess (rotura de picking o incidente de interplanta). Pasá el mouse por “Artículos” para ver qué se mandó. Las descargas de camión (DES) no van acá: son rotura/faltante de la calle."},
+    nota: "Clasificá cada envío según el comentario que tiene en Chess (rotura de picking o incidente de interplanta). Tocá un renglón para ver abajo los artículos y bultos de ese envío. Las descargas de camión (DES) no van acá: son rotura/faltante de la calle."},
 };
 function tarjetaMotivos(filas, C) {
   const docs = new Map();
-  for (const f of filas.filter(C.filtro)) { const o = docs.get(f.nro) || {nro: f.nro, f: f.f, desde: f.desde, v: 0, bu: 0, arts: new Map(), mes: f.mes}; o.v += valU(f); o.bu += f.bu; o.arts.set(f.cod, (o.arts.get(f.cod) || 0) + f.bu); docs.set(f.nro, o); }
+  for (const f of filas.filter(C.filtro)) { const o = docs.get(f.nro) || {nro: f.nro, tipo: f.tipo, f: f.f, desde: f.desde, v: 0, bu: 0, arts: new Map(), mes: f.mes}; o.v += valU(f); o.bu += f.bu; o.arts.set(f.cod, (o.arts.get(f.cod) || 0) + f.bu); docs.set(f.nro, o); }
   const lista = [...docs.values()].sort((a, b) => b.f.localeCompare(a.f)), M = MM[C.key] || {};
   const pm = new Map(); for (const d of lista) { const k = M[d.nro]?.m || "_"; pm.set(k, (pm.get(k) || 0) + d.v); }
   const totM = [...pm.values()].reduce((s, v) => s + v, 0);
@@ -2058,7 +2062,11 @@ function filaMotivo(d, C) {
       if (await guardarCfg(C.doc, {m: nuevos}, "Guardado.")) { MM[C.key] = nuevos; refrescar(); } }}, "Guardar"));
   } else { tdM.append(C.MOT[m.m] || el("span", {class: "nota"}, "sin clasificar")); tdR.append(m.r || ""); }
   const detalle = [...d.arts.entries()].sort((a, b) => b[1] - a[1]).map(([c, b]) => `${nf1.format(b)} bu · ${nomArt(c, MM.meses[d.mes]?.nom)}`).join("\n");
-  return el("tr", {}, el("td", {}, fechaCorta(d.f)), el("td", {}, `REC.DEPOS.-${String(d.nro).padStart(8, "0")}`), el("td", {}, DEP_TXT[d.desde] || "¿?"),
+  const elegido = ST.mNro && ST.mNro.nro === d.nro && ST.mNro.tipo === d.tipo;
+  const verDetalle = e => { if (e.target.closest("select,input,button")) return; ST.mNro = elegido ? null : {nro: d.nro, tipo: d.tipo, f: d.f}; refrescar();
+    if (!elegido) setTimeout(() => document.getElementById("mm-det-ancla")?.scrollIntoView({behavior: "smooth", block: "start"}), 60); };
+  return el("tr", {class: elegido ? "sel" : "", style: "cursor:pointer" + (elegido ? ";background:#fff4e5" : ""), title: "Tocá para ver abajo los artículos y bultos de este comprobante", onclick: verDetalle},
+    el("td", {}, fechaCorta(d.f)), el("td", {}, `${d.tipo}-${String(d.nro).padStart(8, "0")}`), el("td", {}, DEP_TXT[d.desde] || "¿?"),
     el("td", {class: "num", title: detalle, style: "cursor:help;text-decoration:underline dotted"}, fInt(d.arts.size)), el("td", {class: "num"}, nf1.format(d.bu)), el("td", {class: "num"}, fmtU(d.v)), tdM, tdR, tdB);
 }
 
