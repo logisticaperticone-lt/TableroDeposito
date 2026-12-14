@@ -1740,7 +1740,7 @@ async function cargarMermas() {
   MM.pedido = ped || {};
   const meses = Object.keys(meta?.meses || {}).sort(), mesesEnv = Object.keys(meta?.env || {}).sort();
   const [docs, denv] = await Promise.all([Promise.all(meses.map(m => get(COL_DEP, "mm_" + m))), Promise.all(mesesEnv.map(m => get(COL_DEP, "env_" + m)))]);
-  ENVM.meses = {}; denv.forEach((d, i) => { if (d) ENVM.meses[mesesEnv[i]] = {mes: mesesEnv[i], corte: d.corte, mov: JSON.parse(d.mov || "[]"), fin: JSON.parse(d.fin || "{}")}; });
+  ENVM.meses = {}; denv.forEach((d, i) => { if (d) ENVM.meses[mesesEnv[i]] = {mes: mesesEnv[i], corte: d.corte, mov: JSON.parse(d.mov || "[]"), fin: JSON.parse(d.fin || "{}"), com: JSON.parse(d.com || "{}")}; });
   MM.meses = {}; docs.forEach((d, i) => { if (d) MM.meses[meses[i]] = {mes: meses[i], corte: d.corte, generado: d.generado, mov: JSON.parse(d.mov || "[]"), nom: JSON.parse(d.nom || "{}")}; });
   MM.stock = stock ? {fecha: stock.fecha, desde: stock.desde, generado: stock.generado, s: JSON.parse(stock.s || "{}"), nom: JSON.parse(stock.nom || "{}")} : null;
   const vigs = Object.keys(ldpIdx?.listas || {}).sort();
@@ -2711,10 +2711,165 @@ PAGINAS.env_mov = {t: "Movimientos", sinFiltros: true, r() {
   ], det, {orden: 0, asc: false, archivo: "Movimientos envases " + m, alto: 620, estilo: "margin-top:14px", nota: "Con signo: positivo entra al depósito, negativo sale."}));
   return p;
 }};
+// ---------- Deuda de paletas con Quilmes (PBI "DS Paletas & Chapadur") y cruce FR ↔ comodatos de Chess
+// El PBI llega nuevo cada semana: se exporta la tabla de "Movimientos" a Excel y se sube acá (deposito_config/pbi_chep, en partes).
+// Deuda de partida: la del cierre de noviembre 2026 (−3.228 paletas, dato de Ivo); se puede cambiar.
+const MESES_N = {enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12};
+const PBI = {cargado: false, cargando: null, meta: null, filas: [], deuda: {saldo: -3228, fecha: "2026-11-30"}, msg: "", prev: null};
+async function cargarPBI() {
+  if (PBI.cargado || PBI.cargando) return;
+  PBI.cargando = (async () => {
+    if (LOCAL()) { const j = D.mermasLocal?.pbi; if (j) { PBI.meta = j.meta; PBI.filas = j.filas; } return; }
+    const {fs, db} = FB, get = async n => { try { return (await fs.getDoc(fs.doc(db, COL_CFG, n))).data() || null; } catch { return null; } };
+    const [meta, deu] = await Promise.all([get("pbi_chep"), get("deuda_chep")]);
+    if (deu && deu.fecha) PBI.deuda = {saldo: +deu.saldo || 0, fecha: deu.fecha};
+    if (meta && meta.partes) { const ps = await Promise.all([...Array(meta.partes).keys()].map(i => get("pbi_chep_" + i))); PBI.filas = ps.flatMap(p => JSON.parse(p?.f || "[]")); PBI.meta = meta; }
+  })().catch(e => { PBI.msg = "No pude leer los movimientos del PBI: " + e.message; }).finally(() => { PBI.cargado = true; PBI.cargando = null; refrescar(); });
+}
+// Excel exportado del PBI (tabla Movimientos) -> [fecha, centro, calibre, material, movimiento, bultos, referencia, DT]
+async function leerPBI(file) {
+  const X = await libXLSX(), wb = X.read(await file.arrayBuffer(), {type: "array"});
+  for (const n of wb.SheetNames) {
+    const a = X.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: null});
+    const h = a.findIndex(r => (r || []).some(c => norm(c) === "CENTRO") && (r || []).some(c => norm(c) === "BULTOS") && (r || []).some(c => norm(c) === "MOVIMIENTO"));
+    if (h < 0) continue;
+    const H = a[h].map(norm), ix = t => H.indexOf(t);
+    const c = {cli: ix("CLIENTE"), cen: ix("CENTRO"), cal: ix("CALIBRE"), mat: H.findIndex(x => x.startsWith("CODIGO DE MATERIAL")), an: ix("ANO"), mes: ix("MES"), dia: ix("DIA"),
+      mov: ix("MOVIMIENTO"), bu: ix("BULTOS"), ref: ix("REFERENCIA"), dt: H.findIndex(x => x.replace(/[^A-Z]/g, "") === "NDT")};
+    if (c.an < 0 || c.mes < 0 || c.dia < 0) throw new Error("No encuentro las columnas Año, Mes y Día en el Excel.");
+    const filas = [];
+    for (const r of a.slice(h + 1)) {
+      const an = +r?.[c.an], mes = MESES_N[String(r?.[c.mes] ?? "").trim().toLowerCase()] || +r?.[c.mes], dia = +r?.[c.dia];
+      if (!(an > 2000) || !(mes >= 1) || !(dia >= 1)) continue;
+      filas.push([`${an}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`, String(r[c.cen] ?? "").trim(), String(r[c.cal] ?? "").trim(), +r[c.mat] || 0,
+        String(r[c.mov] ?? "").trim(), +r[c.bu] || 0, String(r[c.ref] ?? "").trim(), c.dt >= 0 ? String(r[c.dt] ?? "").trim() : ""]);
+    }
+    if (!filas.length) throw new Error("El Excel no tiene movimientos.");
+    return {filas, archivo: file.name};
+  }
+  throw new Error("No encontré la tabla de Movimientos (columnas Centro, Movimiento y Bultos).");
+}
+async function guardarPBI(pv) {
+  const txt = pv.filas.map(f => JSON.stringify(f)), partes = [];
+  let cur = [], tam = 0;
+  for (const t of txt) { if (tam + t.length > 700000) { partes.push(cur); cur = []; tam = 0; } cur.push(t); tam += t.length + 1; }
+  if (cur.length) partes.push(cur);
+  for (let i = 0; i < partes.length; i++) if (!(await guardarCfg("pbi_chep_" + i, {f: "[" + partes[i].join(",") + "]"}, null))) return false;
+  const fechas = pv.filas.map(f => f[0]).sort();
+  const meta = {partes: partes.length, n: pv.filas.length, archivo: pv.archivo, desde: fechas[0], hasta: fechas[fechas.length - 1], subido: new Date().toISOString(), por: FB?.a?.currentUser?.email || ""};
+  if (!(await guardarCfg("pbi_chep", meta, "Movimientos del PBI guardados."))) return false;
+  PBI.meta = meta; PBI.filas = pv.filas; return true;
+}
+// comodatos de Chess: CHEP (2777) con concepto COMODATO en el Kardex + cliente/canal del reporte de comprobantes
+function comodatosChess() {
+  const out = [];
+  for (const m of envMeses()) { const M = ENVM.meses[m], com = M.com || {};
+    for (const [d, t, n, cod, b] of M.mov) if (cod === 2777 && /^COMOD/.test(t)) { const c = com[String(n)];
+      out.push({f: `${m}-${String(d).padStart(2, "0")}`, n, bu: -b, cli: c ? c[1] : "", jer: c ? c[2] : "", can: c ? c[3] : "", conInfo: !!c}); } }
+  return out;
+}
+const esSuper = x => /SUPERMERCADO|HIPERMERCADO/i.test(x.jer + " " + x.can);
+// empareja FR (PBI) con comodatos (Chess): misma cantidad, fecha más cercana dentro de ±N días
+function emparejar(A, B, dias) {
+  const usados = new Set(), pares = [], soloA = [];
+  const dif = (x, y) => Math.abs((new Date(x) - new Date(y)) / 864e5);
+  for (const a of A.slice().sort((x, y) => x.f.localeCompare(y.f))) {
+    let mejor = -1, md = 1e9;
+    B.forEach((b, i) => { if (usados.has(i) || Math.abs(b.bu - a.bu) > 1e-9) return; const d = dif(a.f, b.f); if (d <= dias && d < md) { md = d; mejor = i; } });
+    if (mejor >= 0) { usados.add(mejor); pares.push([a, B[mejor], md]); } else soloA.push(a);
+  }
+  return {pares, soloA, soloB: B.filter((_, i) => !usados.has(i))};
+}
+PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  cargarPBI();
+  if (!PBI.cargado) return el("div", {class: "card"}, "Cargando los movimientos del PBI…");
+  const it = [["Deuda de paletas", "Saldo de paletas con Quilmes según el PBI “DS Paletas & Chapadur”: negativo = les debemos paletas (fuga), positivo = a favor. Arranca de la deuda al cierre de noviembre 2026 y suma los movimientos del PBI posteriores."],
+    ["Cómo se actualiza", "Cada semana llega un PBI nuevo: en la página Movimientos (Grupo comercial LOGISTICA TOTAL SRL, Categoría PALETA, Centro: todos) tocá “…” de la tabla → Exportar datos → Datos con el diseño actual → Exportar, y subí ese Excel acá. Reemplaza lo anterior."],
+    ["Cruce FR ↔ Chess", "Lo que el PBI muestra como ingresado en FR (o CMQ, es lo mismo: le devolvemos a Quilmes) contra los comodatos de paletas CHEP de Chess (Kardex de Casa central + cliente del reporte de comprobantes). Se emparejan por cantidad y fecha cercana. Lo que queda sin pareja es lo que hay que revisar."]];
+  const ay = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo funciona"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
+  if (ST.dAyuda) ay.open = true; ay.addEventListener("toggle", () => { ST.dAyuda = ay.open; });
+  p.append(ay);
+  if (PBI.msg) p.append(el("div", {class: "aviso-box amar"}, PBI.msg));
+  // subida del Excel (admin)
+  if (D.esAdmin) {
+    const card = el("div", {class: "card"}, el("h3", {}, "Movimientos del PBI", el("span", {class: "sub"}, PBI.meta ? ` · cargado ${fechaCorta(PBI.meta.subido.slice(0, 10))} (${PBI.meta.archivo}) · ${fInt(PBI.meta.n)} movimientos del ${fechaCorta(PBI.meta.desde)} al ${fechaCorta(PBI.meta.hasta)}` : " · todavía no se subió")));
+    const inp = el("input", {type: "file", accept: ".xlsx,.xls,.csv", style: "display:none", onchange: async e => { const f = e.target.files[0]; if (!f) return; PBI.msg = ""; try { PBI.prev = await leerPBI(f); } catch (err) { PBI.prev = null; PBI.msg = err.message; } refrescar(); }});
+    card.append(el("button", {class: "btn prim", onclick: () => inp.click()}, "Subir Excel de Movimientos del PBI…"), inp);
+    if (PBI.prev) { const pv = PBI.prev, cen = {}; pv.filas.forEach(f => cen[f[1]] = (cen[f[1]] || 0) + f[5]);
+      card.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${fInt(pv.filas.length)} movimientos · total ${fInt(pv.filas.reduce((s, f) => s + f[5], 0))} paletas · por centro: ` + Object.entries(cen).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => `${k} ${fInt(v)}`).join(", "),
+        el("button", {class: "btn prim", style: "margin-left:8px", onclick: async () => { if (await guardarPBI(pv)) { PBI.prev = null; refrescar(); } }}, "Guardar"), el("button", {class: "btn", onclick: () => { PBI.prev = null; refrescar(); }}, "Cancelar"))); }
+    const si = el("input", {class: "inp", type: "number", value: PBI.deuda.saldo, style: "width:100px;min-width:0"}), fi = el("input", {class: "inp", type: "date", value: PBI.deuda.fecha, style: "min-width:0"});
+    card.append(el("div", {class: "ctrl", style: "margin-top:10px"}, el("b", {class: "lb"}, "Deuda de partida"), si, " paletas al ", fi,
+      el("button", {class: "btn", style: "margin:0", onclick: async () => { const n = {saldo: +si.value, fecha: fi.value}; if (await guardarCfg("deuda_chep", n, "Deuda de partida guardada.")) { PBI.deuda = n; refrescar(); } }}, "Guardar")));
+    p.append(card);
+  }
+  const F = PBI.filas.map(f => ({f: f[0], cen: f[1], cal: f[2], mat: f[3], mov: f[4], bu: f[5], ref: f[6], dt: f[7]}));
+  if (!F.length) { p.append(el("div", {class: "card", style: "margin-top:14px"}, el("div", {class: "nota"}, "Todavía no hay movimientos del PBI cargados. Subí el Excel de la página Movimientos (ver “Cómo funciona”)."))); }
+  // deuda actual
+  const D0 = PBI.deuda, post = F.filter(x => x.f > D0.fecha), mvPost = post.reduce((s, x) => s + x.bu, 0), hasta = F.length ? F.map(x => x.f).sort().pop() : null;
+  const cenPost = {}; post.forEach(x => cenPost[x.cen] = (cenPost[x.cen] || 0) + x.bu);
+  if (F.length) p.append(el("div", {class: "tiles", style: "margin-top:14px"},
+    tile(`Deuda al ${fechaCorta(D0.fecha)}`, fInt(D0.saldo), "paletas (cierre del PBI)", D0.saldo < 0 ? "mm-rojo" : "mm-verde"),
+    tile("Movimientos después", (mvPost >= 0 ? "+" : "") + fInt(mvPost), Object.entries(cenPost).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${fInt(v)}`).join(" · ") || "sin movimientos"),
+    tile(`Deuda al ${fechaCorta(hasta)}`, fInt(D0.saldo + mvPost), "según el último PBI subido", D0.saldo + mvPost < 0 ? "mm-rojo" : "mm-verde")));
+  // ---- cruce FR ↔ Chess
+  const ms = [...new Set([...F.map(x => x.f.slice(0, 7)), ...envMeses()])].sort().filter(m => m >= "2025-01");
+  if (!ST.dMes || !ms.includes(ST.dMes)) ST.dMes = ms.filter(m => envMeses().includes(m)).pop() || ms[ms.length - 1];
+  const cens = ST.dCen || "FR", soloSup = ST.dSup !== false, tol = ST.dTol ?? 3;
+  const sel = el("select", {class: "inp", style: "min-width:0", onchange: e => { ST.dMes = e.target.value; refrescar(); }}, ...ms.slice().reverse().map(m => el("option", {value: m}, mesTxtLargo(m)))); sel.value = ST.dMes;
+  const m = ST.dMes, enC = c => cens === "FR+CMQ" ? /^(FR|CMQ)/.test(c) : c === "FR";
+  const A = F.filter(x => x.f.slice(0, 7) === m && enC(x.cen) && /INGRESO/i.test(x.mov) && /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal));
+  const comAll = comodatosChess().filter(x => x.f.slice(0, 7) === m), B = comAll.filter(x => !soloSup || esSuper(x));
+  const E = emparejar(A, B, tol), sA = A.reduce((s, x) => s + x.bu, 0), sB = B.reduce((s, x) => s + x.bu, 0);
+  const retiros = F.filter(x => x.f.slice(0, 7) === m && enC(x.cen) && /RETIRO/i.test(x.mov));
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Cruce FR (PBI) ↔ comodatos de paletas CHEP (Chess)", el("span", {class: "sub"}, ` · ${mesTxtLargo(m).toLowerCase()}`)),
+    el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Mes"), sel, el("b", {class: "lb"}, "Centro"), seg([["FR", "FR"], ["FR+CMQ", "FR + CMQ"]], cens, v => ST.dCen = v),
+      el("b", {class: "lb"}, "Chess"), seg([["s", "Solo supermercados"], ["t", "Todos los comodatos"]], soloSup ? "s" : "t", v => ST.dSup = v === "s"),
+      el("b", {class: "lb"}, "Tolerancia"), seg([[0, "mismo día"], [3, "±3 días"], [7, "±7 días"]], tol, v => ST.dTol = v)));
+  if (!envMeses().includes(m)) card.append(el("div", {class: "aviso-box amar"}, `Todavía no están los comodatos de Chess de ${mesTxtLargo(m).toLowerCase()} (se bajan con la corrida de la noche).`));
+  else if (comAll.length && !comAll.some(x => x.conInfo)) card.append(el("div", {class: "aviso-box amar"}, "Los comodatos de este mes todavía no tienen el cliente (se agrega en la próxima bajada): el filtro de supermercados no se puede aplicar."));
+  const ok = !E.soloA.length && !E.soloB.length;
+  card.append(el("div", {class: "tiles"},
+    tile("Ingresado en FR (PBI)", fInt(sA), `${A.length} movimientos`), tile("Comodatos en Chess", fInt(sB), `${B.length} comprobantes${soloSup ? " de supermercados" : ""}`),
+    tile("Diferencia", (sA - sB >= 0 ? "+" : "") + fInt(sA - sB), "FR − Chess", Math.abs(sA - sB) > 0 ? "mm-rojo" : "mm-verde"),
+    tile("Emparejados", `${E.pares.length}`, ok ? "todo cruza ✅" : `${E.soloA.length} solo en FR · ${E.soloB.length} solo en Chess`, ok ? "mm-verde" : "mm-amar")));
+  // día por día
+  const dias = [...new Set([...A.map(x => x.f), ...B.map(x => x.f)])].sort(); let acc = 0;
+  card.append(el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Fecha", "FR (PBI)", "Chess", "Diferencia", "Acumulado"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+    el("tbody", {}, ...dias.map(d => { const a = A.filter(x => x.f === d).reduce((s, x) => s + x.bu, 0), b = B.filter(x => x.f === d).reduce((s, x) => s + x.bu, 0); acc += a - b;
+      return el("tr", {}, el("td", {style: "text-align:left"}, fechaCorta(d)), el("td", {class: "num"}, a ? fInt(a) : ""), el("td", {class: "num"}, b ? fInt(b) : ""),
+        el("td", {class: "num", style: a - b ? "color:#d64545" : ""}, a - b ? fInt(a - b) : "✓"), el("td", {class: "num"}, el("b", {}, fInt(acc)))); })))));
+  p.append(card);
+  // sin pareja
+  const lA = E.soloA.map(x => ({...x, _txt: `${x.ref} ${x.dt} ${x.cen}`})), lB = E.soloB.map(x => ({...x, _txt: `${x.n} ${x.cli}`}));
+  p.append(el("div", {class: "grid g2", style: "margin-top:14px"},
+    tablaPlana("d_soloA", "En FR y no en Chess", ` · ${lA.length} · ${fInt(lA.reduce((s, x) => s + x.bu, 0))} paletas`, [
+      {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Centro", get: x => x.cen, asc: true}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)},
+      {t: "Referencia", get: x => x.ref, asc: true}, {t: "N° DT", get: x => x.dt, asc: true}], lA, {orden: 0, asc: true, alto: 420, archivo: "Solo en FR " + m, nota: "Paletas que Quilmes nos acreditó y no encuentro como comodato en Chess (cantidad y fecha)."}),
+    tablaPlana("d_soloB", "En Chess y no en FR", ` · ${lB.length} · ${fInt(lB.reduce((s, x) => s + x.bu, 0))} paletas`, [
+      {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Comodato", get: x => `COMODATO-${String(x.n).padStart(8, "0")}`, asc: true}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)},
+      {t: "Cliente", get: x => x.cli || "(sin dato)", asc: true}, {t: "Canal", get: x => x.can, asc: true}], lB, {orden: 0, asc: true, alto: 420, archivo: "Solo en Chess " + m, nota: "Comodatos de paletas en Chess que no aparecen ingresados en FR: posible paleta que no le llegó a Quilmes."})));
+  const lP = E.pares.map(([a, b, d]) => ({f: a.f, bu: a.bu, ref: a.ref, dt: a.dt, n: b.n, cli: b.cli, fb: b.f, d, _txt: `${a.ref} ${b.n} ${b.cli}`}));
+  p.append(tablaPlana("d_pares", "Emparejados", ` · ${lP.length}`, [
+    {t: "Fecha FR", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)}, {t: "Referencia", get: x => x.ref, asc: true},
+    {t: "Fecha Chess", get: x => x.fb, fmt: v => fechaCorta(v)}, {t: "Comodato", get: x => `COMODATO-${String(x.n).padStart(8, "0")}`, asc: true}, {t: "Cliente", get: x => x.cli, asc: true},
+    {t: "Días de diferencia", get: x => x.d, num: true, fmt: v => nf0.format(v)}], lP, {orden: 0, asc: true, alto: 420, archivo: "Emparejados " + m, estilo: "margin-top:14px"}));
+  if (retiros.length) p.append(el("div", {class: "nota"}, `Además, en ${mesTxtLargo(m).toLowerCase()} hubo ${retiros.length} retiros en ${cens} por ${fInt(retiros.reduce((s, x) => s + x.bu, 0))} paletas (no entran en el cruce).`));
+  // resumen por mes
+  const filasM = ms.map(mm => { const a = F.filter(x => x.f.slice(0, 7) === mm && enC(x.cen) && /INGRESO/i.test(x.mov) && /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal)).reduce((s, x) => s + x.bu, 0);
+    const bb = comodatosChess().filter(x => x.f.slice(0, 7) === mm && (!soloSup || esSuper(x))).reduce((s, x) => s + x.bu, 0); return {mm, a, bb, hay: envMeses().includes(mm)}; }).filter(x => x.a || x.bb);
+  if (filasM.length) p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Mes a mes", el("span", {class: "sub"}, ` · ${cens} vs comodatos${soloSup ? " a supermercados" : ""}`)),
+    el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Mes", "FR (PBI)", "Chess", "Diferencia"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+      el("tbody", {}, ...filasM.map(x => el("tr", {}, el("td", {style: "text-align:left"}, mesTxtLargo(x.mm)), el("td", {class: "num"}, fInt(x.a)), el("td", {class: "num"}, x.hay ? fInt(x.bb) : "sin bajar"),
+        el("td", {class: "num", style: x.hay && x.a - x.bb ? "color:#d64545" : ""}, x.hay ? fInt(x.a - x.bb) : "–"))))))));
+  return p;
+}};
 
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_mov"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
