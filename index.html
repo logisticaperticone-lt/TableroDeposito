@@ -1697,7 +1697,7 @@ for (const [k, [, t]] of Object.entries(PAG_VENTAS)) PAGINAS[k] = {t, sinFiltros
 // Precios: listas de precios (LDP) que sube un admin -> deposito_config/ldp (índice) + ldp_AAAA-MM-DD (precios).
 // Motivos del derrame (DPO 3.4): los carga un admin por comprobante -> deposito_config/motivos_mermas.
 const DEP_TXT = {1: "Casa central", 2: "Ventas mostrador", 4: "P.R.I", 5: "Derrame", 6: "Producto bloqueado", 9: "Depósito 2"};
-const MM = {cargando: null, error: null, meses: {}, stock: null, ldp: [], mot: {}, listo: false};
+const MM = {cargando: null, error: null, meses: {}, stock: null, ldp: [], mot: {}, motPri: {}, listo: false};
 const MM_PRECIOS = {lista: ["Precio de lista", "Precio Lista de la LDP: lo que nos cuesta el producto (sin IVA)"], pnsf: ["Precio neto (PNSF)", "Precio de lista menos el RDF"], pnft: ["Precio de venta (PNFT trad.)", "Precio final al tradicional: la venta que se pierde"]};
 const MM_UNI = {hl: "HL", bu: "Bultos", pe: "$"};
 const MOTIVOS = {alm: "Rotura en almacén (autoelevador)", pick: "Rotura en picking / armado", carga: "Rotura en carga o reparto", venc: "Vencido / frescura", fab: "Defecto de fábrica / calidad", robo: "Robo / faltante", otro: "Otro"};
@@ -1715,10 +1715,11 @@ const fMonK = v => v == null || !isFinite(v) ? "" : Math.abs(v) >= 1e6 ? "$ " + 
 
 async function cargarMermas() {
   if (MM.listo) return;
-  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, listo: true}); return; }
+  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, motPri: j.motPri || {}, listo: true}); return; }
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
-  const [meta, stock, ldpIdx, mot, ped] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas")]);
+  const [meta, stock, ldpIdx, mot, ped, motPri] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas"), get(COL_CFG, "motivos_pri")]);
+  MM.motPri = motPri?.m || {};
   MM.pedido = ped || {};
   const meses = Object.keys(meta?.meses || {}).sort();
   const docs = await Promise.all(meses.map(m => get(COL_DEP, "mm_" + m)));
@@ -1901,8 +1902,12 @@ function tablaDPO() {
   const S = (m, fn) => F[m].filter(fn).reduce((s, f) => s + f.hl, 0);
   const filas = [
     ["#8", "HL Rotura Total del Almacén", "Lo que entró al P.R.I desde casa central (envíos REC.DEPOS)", m => S(m, f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))],
+    ["", "· de eso, rotura de picking", "Envíos al PRI clasificados como picking (Movimientos y motivos)", m => S(m, f => (f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))(f) && MM.motPri[f.nro]?.m === "pick")],
+    ["", "· de eso, incidente de interplanta", "Envíos al PRI clasificados como interplanta", m => S(m, f => (f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))(f) && MM.motPri[f.nro]?.m === "inter")],
+    ["", "· de eso, sin clasificar u otro", "Falta clasificarlos en Movimientos y motivos", m => S(m, f => (f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))(f) && !["pick", "inter"].includes(MM.motPri[f.nro]?.m))],
+    ["", "Descargas de camión al PRI (DES)", "Lo que vuelve roto/faltante de la calle", m => S(m, f => f.cat === "ingpri" && /^DESCARGA/.test(f.tipo))],
     ["#45", "HL Perdidos debido a obsolescencia", "Lo que entró al Derrame", m => S(m, f => f.cat === "derrame")],
-    ["#53", "HL Perdidos/derramados por Rotura (Almacén + Entrega)", "Entró al P.R.I desde casa central + descargas de camión (rotura en reparto)", m => S(m, f => f.cat === "ingpri")],
+    ["#53", "HL Perdidos/derramados por Rotura (Almacén + Entrega)", "ENS al PRI (rotura de depósito) + DES al PRI (rotura/faltante de la calle)", m => S(m, f => f.cat === "ingpri")],
     ["", "HL de consumo interno (referencia)", "No va en el reporte; para comparar", m => S(m, f => f.cat === "consumo")],
   ];
   const mtxt = m => m.slice(0, 4) + "M" + m.slice(5);
@@ -1995,23 +2000,8 @@ PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
   if (!mmMeses().length) { p.append(sinBajadaMermas()); return p; }
   const sel = mmPeriodo(); p.append(controlesMermas());
   const filas = sel.flatMap(m => clasificarMes(MM.meses[m]).map(f => ({...f, mes: m})));
-  // motivos: un renglón por comprobante que entró al Derrame
-  const docs = new Map();
-  for (const f of filas.filter(f => f.cat === "derrame")) { const o = docs.get(f.nro) || {nro: f.nro, f: f.f, desde: f.desde, v: 0, bu: 0, arts: new Set(), mes: f.mes}; o.v += valU(f); o.bu += f.bu; o.arts.add(f.cod); docs.set(f.nro, o); }
-  const lista = [...docs.values()].sort((a, b) => b.f.localeCompare(a.f));
-  const conMot = lista.filter(d => MM.mot[d.nro]?.m);
-  const pm = new Map(); for (const d of lista) { const k = MM.mot[d.nro]?.m || "_"; pm.set(k, (pm.get(k) || 0) + d.v); }
-  const totM = [...pm.values()].reduce((s, v) => s + v, 0);
-  const card = el("div", {class: "card"}, el("h3", {}, "Motivos del derrame", el("span", {class: "sub"}, ` · ${conMot.length} de ${lista.length} comprobantes con motivo · DPO 3.4`)));
-  card.append(el("div", {class: "mm-par"}, ...[...pm.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => el("div", {class: "mm-barra"},
-    el("span", {class: "mm-bt"}, k === "_" ? "Sin motivo cargado" : MOTIVOS[k] || k), el("span", {class: "mm-bb"}, el("i", {style: `width:${totM ? v / totM * 100 : 0}%;background:${k === "_" ? "#c9ced6" : "#d64545"}`})),
-    el("span", {class: "mm-bv"}, `${fmtU(v)} · ${fPct(totM ? v / totM : null)}`)))));
-  if (!lista.length) card.append(el("div", {class: "nota"}, "No entró nada al Derrame en el período."));
-  else card.append(el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt"},
-    el("thead", {}, el("tr", {}, ...["Fecha", "Comprobante", "Desde", "Artículos", "Bultos", MM_UNI[ST.mUni], "Motivo", "Responsable / comentario", ""].map((t, j) => el("th", {style: j < 3 || j > 5 ? "text-align:left" : ""}, t)))),
-    el("tbody", {}, ...lista.map(d => filaMotivo(d))))));
-  card.append(el("div", {class: "nota"}, D.esAdmin ? "Elegí el motivo de cada comprobante y tocá Guardar: así sale el Pareto por motivo que pide el DPO. Lo ven todos los usuarios." : "Los motivos los carga un admin."));
-  p.append(card);
+  p.append(tarjetaMotivos(filas, CFG_MOT.derrame));
+  p.append(tarjetaMotivos(filas, CFG_MOT.pri));
   // detalle de todos los movimientos
   const tipoSel = ST.mCat || "*";
   p.append(el("div", {class: "ctrl", style: "margin-top:14px"}, el("b", {class: "lb"}, "Ver"), seg([["*", "Todo"], ...Object.entries(CAT).map(([k, c]) => [k, c.t])], tipoSel, v => ST.mCat = v)));
@@ -2029,20 +2019,47 @@ PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
   ], det, {orden: 0, asc: false, archivo: "Movimientos mermas " + rangoTxt(sel), alto: 620}));
   return p;
 }};
-function filaMotivo(d) {
-  const m = MM.mot[d.nro] || {};
+// motivos por comprobante: derrame (DPO 3.4) y envíos al PRI (ENS: rotura de picking / interplanta)
+const MOTIVOS_PRI = {pick: "Rotura de picking", inter: "Incidente de interplanta (rotura)", otro: "Otro"};
+const CFG_MOT = {
+  derrame: {t: "Motivos del derrame", sub: "DPO 3.4", MOT: MOTIVOS, key: "mot", doc: "motivos_mermas", col: "#d64545", filtro: f => f.cat === "derrame",
+    vacio: "No entró nada al Derrame en el período.", nota: "Elegí el motivo de cada comprobante y tocá Guardar: así sale el Pareto por motivo que pide el DPO."},
+  pri: {t: "Envíos al P.R.I desde casa central (ENS) · rotura de depósito", sub: "picking vs. interplanta", MOT: MOTIVOS_PRI, key: "motPri", doc: "motivos_pri", col: "#d9a300",
+    filtro: f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo), vacio: "No hubo envíos al PRI en el período.",
+    nota: "Clasificá cada envío según el comentario que tiene en Chess (rotura de picking o incidente de interplanta). Pasá el mouse por “Artículos” para ver qué se mandó. Las descargas de camión (DES) no van acá: son rotura/faltante de la calle."},
+};
+function tarjetaMotivos(filas, C) {
+  const docs = new Map();
+  for (const f of filas.filter(C.filtro)) { const o = docs.get(f.nro) || {nro: f.nro, f: f.f, desde: f.desde, v: 0, bu: 0, arts: new Map(), mes: f.mes}; o.v += valU(f); o.bu += f.bu; o.arts.set(f.cod, (o.arts.get(f.cod) || 0) + f.bu); docs.set(f.nro, o); }
+  const lista = [...docs.values()].sort((a, b) => b.f.localeCompare(a.f)), M = MM[C.key] || {};
+  const pm = new Map(); for (const d of lista) { const k = M[d.nro]?.m || "_"; pm.set(k, (pm.get(k) || 0) + d.v); }
+  const totM = [...pm.values()].reduce((s, v) => s + v, 0);
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, C.t, el("span", {class: "sub"}, ` · ${lista.filter(d => M[d.nro]?.m).length} de ${lista.length} comprobantes clasificados · ${C.sub}`)));
+  card.append(el("div", {class: "mm-par"}, ...[...pm.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => el("div", {class: "mm-barra"},
+    el("span", {class: "mm-bt"}, k === "_" ? "Sin clasificar" : C.MOT[k] || k), el("span", {class: "mm-bb"}, el("i", {style: `width:${totM ? v / totM * 100 : 0}%;background:${k === "_" ? "#c9ced6" : C.col}`})),
+    el("span", {class: "mm-bv"}, `${fmtU(v)} · ${fPct(totM ? v / totM : null)}`)))));
+  if (!lista.length) card.append(el("div", {class: "nota"}, C.vacio));
+  else card.append(el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, ...["Fecha", "Comprobante", "Desde", "Artículos", "Bultos", MM_UNI[ST.mUni], "Motivo", "Comentario / responsable", ""].map((t, j) => el("th", {style: j < 3 || j > 5 ? "text-align:left" : ""}, t)))),
+    el("tbody", {}, ...lista.map(d => filaMotivo(d, C))))));
+  card.append(el("div", {class: "nota"}, D.esAdmin ? C.nota + " Lo ven todos los usuarios." : "Los clasifica un admin."));
+  return card;
+}
+function filaMotivo(d, C) {
+  const M = MM[C.key] || {}, m = M[d.nro] || {};
   const tdM = el("td"), tdR = el("td"), tdB = el("td");
   if (D.esAdmin) {
-    const s = el("select", {class: "inp", style: "min-width:0;max-width:220px"}, el("option", {value: ""}, "— elegir —"), ...Object.entries(MOTIVOS).map(([k, t]) => el("option", {value: k}, t)));
+    const s = el("select", {class: "inp", style: "min-width:0;max-width:220px"}, el("option", {value: ""}, "— elegir —"), ...Object.entries(C.MOT).map(([k, t]) => el("option", {value: k}, t)));
     s.value = m.m || "";
-    const r = el("input", {class: "inp", type: "text", value: m.r || "", placeholder: "quién / qué pasó", style: "min-width:0;width:200px"});
+    const r = el("input", {class: "inp", type: "text", value: m.r || "", placeholder: "comentario de Chess / quién", style: "min-width:0;width:200px"});
     tdM.append(s); tdR.append(r);
     tdB.append(el("button", {class: "btn", style: "margin:0", onclick: async () => {
-      const nuevos = {...MM.mot}; if (s.value || r.value.trim()) nuevos[d.nro] = {m: s.value, r: r.value.trim(), por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}; else delete nuevos[d.nro];
-      if (await guardarCfg("motivos_mermas", {m: nuevos}, "Motivo guardado.")) { MM.mot = nuevos; refrescar(); } }}, "Guardar"));
-  } else { tdM.append(MOTIVOS[m.m] || el("span", {class: "nota"}, "sin motivo")); tdR.append(m.r || ""); }
+      const nuevos = {...M}; if (s.value || r.value.trim()) nuevos[d.nro] = {m: s.value, r: r.value.trim(), por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}; else delete nuevos[d.nro];
+      if (await guardarCfg(C.doc, {m: nuevos}, "Guardado.")) { MM[C.key] = nuevos; refrescar(); } }}, "Guardar"));
+  } else { tdM.append(C.MOT[m.m] || el("span", {class: "nota"}, "sin clasificar")); tdR.append(m.r || ""); }
+  const detalle = [...d.arts.entries()].sort((a, b) => b[1] - a[1]).map(([c, b]) => `${nf1.format(b)} bu · ${nomArt(c, MM.meses[d.mes]?.nom)}`).join("\n");
   return el("tr", {}, el("td", {}, fechaCorta(d.f)), el("td", {}, `REC.DEPOS.-${String(d.nro).padStart(8, "0")}`), el("td", {}, DEP_TXT[d.desde] || "¿?"),
-    el("td", {class: "num"}, fInt(d.arts.size)), el("td", {class: "num"}, nf1.format(d.bu)), el("td", {class: "num"}, fmtU(d.v)), tdM, tdR, tdB);
+    el("td", {class: "num", title: detalle, style: "cursor:help;text-decoration:underline dotted"}, fInt(d.arts.size)), el("td", {class: "num"}, nf1.format(d.bu)), el("td", {class: "num"}, fmtU(d.v)), tdM, tdR, tdB);
 }
 
 // ---------- página: Listas de precios (admin)
