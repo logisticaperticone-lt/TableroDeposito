@@ -1892,8 +1892,31 @@ PAGINAS.mm_res = {t: "Resumen", sinFiltros: true, r() {
     nota: Object.values(CAT).map(c => `${c.t}: ${c.d}`).join(" · ")}));
   // Pareto de lo perdido por artículo
   p.append(paretoMermas(filas.filter(f => CAT[f.cat].g === "perdido"), sel));
+  p.append(tablaDPO());
   return p;
 }};
+// bloque para copiar al "Reporte SKPIs - DPO" (siempre en HL, todos los meses bajados)
+function tablaDPO() {
+  const ms = mmMeses(), F = Object.fromEntries(ms.map(m => [m, clasificarMes(MM.meses[m])]));
+  const S = (m, fn) => F[m].filter(fn).reduce((s, f) => s + f.hl, 0);
+  const filas = [
+    ["#8", "HL Rotura Total del Almacén", "Lo que entró al P.R.I desde casa central (envíos REC.DEPOS)", m => S(m, f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))],
+    ["#45", "HL Perdidos debido a obsolescencia", "Lo que entró al Derrame", m => S(m, f => f.cat === "derrame")],
+    ["#53", "HL Perdidos/derramados por Rotura (Almacén + Entrega)", "Entró al P.R.I desde casa central + descargas de camión (rotura en reparto)", m => S(m, f => f.cat === "ingpri")],
+    ["", "HL de consumo interno (referencia)", "No va en el reporte; para comparar", m => S(m, f => f.cat === "consumo")],
+  ];
+  const mtxt = m => m.slice(0, 4) + "M" + m.slice(5);
+  const copiar = (vals) => navigator.clipboard?.writeText(vals.map(v => (Math.round(v * 100) / 100).toString().replace(".", ",")).join("\t")).then(() => mostrarAviso("Copiado: pegalo en la primera columna del mes en la planilla.", "ok"));
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Para el Reporte SKPIs (DPO)", el("span", {class: "sub"}, " · siempre en HL · todos los meses bajados")));
+  card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "#DATO"), el("th", {style: "text-align:left"}, "Nombre"), ...ms.map(m => el("th", {}, mtxt(m))), el("th", {}, ""))),
+    el("tbody", {}, ...filas.map(([n, t, d, fn]) => { const vals = ms.map(fn);
+      return el("tr", {}, el("td", {}, el("b", {}, n)), el("td", {style: "text-align:left"}, t, el("div", {class: "nota", style: "margin:2px 0 0"}, d)),
+        ...vals.map(v => el("td", {class: "num"}, fHL(v))),
+        el("td", {}, el("button", {class: "limpiar", title: "Copia los meses separados por tabulación para pegar en la fila de la planilla", onclick: () => copiar(vals)}, "copiar fila"))); })))));
+  card.append(el("div", {class: "nota"}, "Los HL salen de los bultos de cada movimiento × HL por bulto del artículo (maestro de Chess o, si falta, la lista de precios). Diciembre está parcial hasta el último día bajado."));
+  return card;
+}
 function graficoMermas(filas, sel) {
   const porMes = sel.length > 1, cats = ["derrame", "consumo", "difinv", "ingpri", "ingblo", "recup"];
   const keys = porMes ? sel : [...new Set(filas.map(f => f.f))].sort();
