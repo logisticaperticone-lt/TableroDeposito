@@ -285,6 +285,7 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .tt tr.mm-div td{background:#fffaf2;text-align:left;padding:10px 12px}
 .mm-div-c{display:grid;gap:8px}.mm-div-a{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff}
 .mm-div-l{display:grid;gap:4px;margin:4px 0}.mm-div-p{display:flex;gap:6px;align-items:center}
+.tt td.r34-hist,.tt th.r34-hist{color:#8a94a6;background:#f7f8fa}
 </style>
 </head>
 <body>
@@ -1846,7 +1847,13 @@ function barraActualizar() {
 function controlesMermas(conPeriodo = true) {
   const ms = mmMeses(), sel = mmPeriodo();
   const bar = el("div", {class: "ctrl"});
-  if (conPeriodo && ms.length) bar.append(el("b", {class: "lb"}, "Período"), seg(ms.map(m => [m, mesTxt(m)]).concat(ms.length > 1 ? [["*", "Todos"]] : []), sel.length > 1 ? "*" : sel[0], v => { ST.mMeses = v === "*" ? ms.slice() : [v]; }));
+  if (conPeriodo && ms.length > 6) {        // con el historial son muchos meses: desplegable
+    const s = el("select", {class: "inp", style: "min-width:0", onchange: e => { const v = e.target.value; ST.mMeses = v === "*" ? ms.slice() : v === "3" ? ms.slice(-3) : v === "a" ? ms.filter(m => m >= INICIO_34) : [v]; guardarEstado(); refrescar(); }},
+      el("option", {value: "3"}, "Últimos 3 meses"), el("option", {value: "a"}, `Desde ${mesTxt(INICIO_34)} (seguimiento fino)`), el("option", {value: "*"}, "Todo el historial"), ...ms.slice().reverse().map(m => el("option", {value: m}, mesTxtLargo(m))));
+    const ult = ms[ms.length - 1];
+    s.value = sel.length === 1 ? sel[0] : sel.length === ms.length ? "*" : sel.length === 3 && sel[2] === ult ? "3" : sel[0] === INICIO_34 && sel[sel.length - 1] === ult ? "a" : sel[0];
+    bar.append(el("b", {class: "lb"}, "Período"), s);
+  } else if (conPeriodo && ms.length) bar.append(el("b", {class: "lb"}, "Período"), seg(ms.map(m => [m, mesTxt(m)]).concat(ms.length > 1 ? [["*", "Todos"]] : []), sel.length > 1 ? "*" : sel[0], v => { ST.mMeses = v === "*" ? ms.slice() : [v]; }));
   bar.append(el("b", {class: "lb"}, "Ver en"), seg(Object.entries(MM_UNI), ST.mUni, v => ST.mUni = v));
   if (ST.mUni === "pe") bar.append(el("b", {class: "lb"}, "Precio"), seg(Object.entries(MM_PRECIOS).map(([k, v]) => [k, v[0]]), ST.mPre, v => ST.mPre = v));
   return el("div", {}, barraActualizar(), bar);
@@ -1935,7 +1942,7 @@ PAGINAS.mm_res = {t: "Resumen", sinFiltros: true, r() {
 }};
 // bloque para copiar al "Reporte SKPIs - DPO" (siempre en HL, todos los meses bajados)
 function tablaDPO() {
-  const ms = mmMeses(), F = Object.fromEntries(ms.map(m => [m, expandirMot(clasificarMes(MM.meses[m]))]));
+  const ms = mmMeses().slice(-6), F = Object.fromEntries(ms.map(m => [m, expandirMot(clasificarMes(MM.meses[m]))]));
   const S = (m, fn) => F[m].filter(fn).reduce((s, f) => s + f.hl, 0);
   const filas = [
     ["#8", "HL Rotura Total del Almacén", "Lo que entró al P.R.I desde casa central (envíos REC.DEPOS)", m => S(m, f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))],
@@ -2003,6 +2010,7 @@ function paretoMermas(fs, sel) {
 // Junta en una sola página lo que pide el Handbook 3.4: códigos de motivo (R3.4.1), WQI/FGLI/SCL (R3.4.2),
 // análisis de Pareto (R3.4.3) y plan de acción con comparación contra la meta (R3.4.4).
 const ROTURA34 = ["pick", "auto", "stock", "inter", "carga"];
+const INICIO_34 = "2026-12";     // desde acá se cargan motivos y planes (seguimiento fino); lo anterior es historial para comparar (LY)
 const COD34 = [
   ...Object.entries(MOTIVOS).map(([k, t]) => ({k, t, g: ROTURA34.includes(k) ? "rotura" : "perdida", d: MOT_DESC[k] + " · envíos al PRI y derrames con este motivo"})),
   {k: "ensx", t: "Rotura en almacén sin motivo", g: "rotura", d: "Envíos al PRI que todavía no tienen motivo: clasificalos en Movimientos y motivos"},
@@ -2052,43 +2060,46 @@ PAGINAS.mm_34 = {t: "3.4 Registro y Prevención de Pérdidas (M)", sinFiltros: t
   if (!mmMeses().length) { p.append(sinBajadaMermas()); return p; }
   p.append(barraActualizar());
   const ms = mmMeses(), R = datos34(), META = MM.metas34 || {}, ACC = MM.acc34 || [];
-  const hoy = new Date().toISOString().slice(0, 7), cerr = ms.filter(m => m < hoy), ult = cerr.slice(-1)[0] || ms.slice(-1)[0], ant = ms[ms.indexOf(ult) - 1];
-  const U = R[ult];
+  const hoy = new Date().toISOString().slice(0, 7), cerr = ms.filter(m => m < hoy), ultC = cerr.slice(-1)[0];
+  // mes evaluado: el último cerrado, pero nunca antes del inicio del seguimiento fino (antes no hay motivos cargados)
+  const ult = ultC && ultC >= INICIO_34 ? ultC : ms.slice(-1)[0], parcial = ult >= hoy, ant = ms[ms.indexOf(ult) - 1], ly = R[sumarMes(ult, -12)];
+  const U = R[ult], CMP = comp34(R, ultC || ult);
   // ---- estado de los 4 requisitos
   const r1 = U.clasif >= 0.9 ? "ok" : U.clasif >= 0.5 ? "med" : "no";
   const r2 = "ok";
   const r3 = r1 === "no" ? "med" : "ok";
-  const desde4 = ms.slice(-4)[0] || ult;
+  const desde4 = sumarMes(hoy, -3);
   const accRec = ACC.filter(a => (a.fecha || "").slice(0, 7) >= desde4);
-  const mejora = META.fgli > 0 ? U.fgli <= META.fgli : ant ? U.fgli <= R[ant].fgli : false;
+  const mejora = CMP.mejora;
   const r4 = accRec.length && mejora ? "ok" : accRec.length || mejora ? "med" : "no";
   const otros = [r2, r3, r4].filter(x => x !== "ok").length;
   const nota = r1 !== "ok" ? 0 : otros === 0 ? 5 : otros === 1 ? 3 : otros === 2 ? 1 : 0;
   const req = [
-    ["R3.4.1", "Pérdidas explicadas con códigos de motivo", r1, `${fPct(U.clasif)} de los HL de rotura en almacén y derrame de ${mesTxt(ult)} tienen motivo cargado (meta: 90%+). Se clasifican en “Movimientos y motivos”.`],
+    ["R3.4.1", "Pérdidas explicadas con códigos de motivo", r1, `${fPct(U.clasif)} de los HL de rotura en almacén y derrame de ${mesTxt(ult)}${parcial ? " (en curso)" : ""} tienen motivo cargado (meta: 90%+). Se clasifican en “Movimientos y motivos”.`],
     ["R3.4.2", "Todas las pérdidas reportadas en WQI, FGLI y SCL", r2, "Los tres salen solos de la bajada del Kardex (abajo, mes por mes)."],
     ["R3.4.3", "Se analizan los KPIs", r3, "Pareto por código de motivo y por artículo, con evolución mensual. Para que el análisis sirva, R3.4.1 tiene que estar completo."],
-    ["R3.4.4", "Plan de acción y mejora vs LY / meta", r4, `${accRec.length} acciones cargadas en los últimos 4 meses · FGLI ${mesTxt(ult)} ${fHL(U.fgli)} HL ${META.fgli > 0 ? `vs meta ${fHL(META.fgli)}` : ant ? `vs ${fHL(R[ant].fgli)} de ${mesTxt(ant)} (sin meta cargada)` : ""} → ${mejora ? "mejora" : "no mejora"}.`],
+    ["R3.4.4", "Plan de acción y mejora vs LY / meta", r4, `${accRec.length} acciones cargadas en los últimos 4 meses · ${CMP.nComp ? `${CMP.n} de ${CMP.nComp} KPIs mejoran en ${rango34(CMP.V)} vs el año anterior → ${mejora ? "mejora" : "no mejora"}` : "todavía no hay con qué comparar (falta el historial del año anterior o una meta)"}. Detalle abajo.`],
   ];
-  p.append(el("div", {class: "card"}, el("h3", {}, "Cómo estamos para la auditoría", el("span", {class: "sub"}, ` · mes evaluado: ${mesTxt(ult)} · puntaje estimado ${nota} de 5`)),
+  p.append(el("div", {class: "card"}, el("h3", {}, "Cómo estamos para la auditoría", el("span", {class: "sub"}, ` · mes evaluado: ${mesTxt(ult)}${parcial ? " (en curso)" : ""} · puntaje estimado ${nota} de 5`)),
     el("div", {class: "r34"}, ...req.map(([c, t, e, d]) => el("div", {class: "r34-i", style: `border-left-color:${SEM[e][2]}`},
       el("div", {class: "r34-t"}, el("b", {}, c), " ", t, el("span", {class: "r34-e", style: `color:${SEM[e][2]}`}, ` ${SEM[e][0]} ${SEM[e][1]}`)), el("div", {class: "nota", style: "margin:4px 0 0"}, d)))),
     el("div", {class: "nota"}, "Puntaje del Handbook: 5 = todos los requisitos · 3 = R3.4.1 y falta uno · 1 = R3.4.1 y faltan dos · 0 = no se cumple R3.4.1 o faltan tres. Es una estimación: el auditor revisa la documentación.")));
   // ---- KPIs
-  const lastSCL = U.scl, varTxt = (a, b) => b ? `${a <= b ? "▼" : "▲"} ${fPct(Math.abs(a - b) / Math.abs(b || 1))} vs ${mesTxt(ant)}` : "";
+  const lastSCL = U.scl, varTxt = (a, b) => b && ly && !parcial ? `${a <= b ? "▼" : "▲"} ${fPct(Math.abs(a - b) / Math.abs(b || 1))} vs ${mesTxt(sumarMes(ult, -12))}` : parcial ? "mes en curso" : "";
   p.append(el("div", {class: "tiles"},
     tile(`WQI ${mesTxt(ult)} (ppm)`, U.wqi == null ? "–" : nf0.format(U.wqi), `rotura en almacén ÷ HL despachados × 10⁶${META.wqi > 0 ? ` · meta ${nf0.format(META.wqi)}` : ""}`, META.wqi > 0 ? (U.wqi <= META.wqi ? "mm-verde" : "mm-rojo") : ""),
-    tile(`FGLI ${mesTxt(ult)} (HL)`, fHL(U.fgli), `HL perdidos · ${ant ? varTxt(U.fgli, R[ant].fgli) : ""}${META.fgli > 0 ? ` · meta ${fHL(META.fgli)}` : ""}`, META.fgli > 0 ? (U.fgli <= META.fgli ? "mm-verde" : "mm-rojo") : ""),
-    tile(`SCL ${mesTxt(ult)} ($)`, fMonK(lastSCL), `pérdidas en $ (precio de lista) · ${ant ? varTxt(U.scl, R[ant].scl) : ""}${META.scl > 0 ? ` · meta ${fMonK(META.scl)}` : ""}`, META.scl > 0 ? (U.scl <= META.scl ? "mm-verde" : "mm-rojo") : ""),
+    tile(`FGLI ${mesTxt(ult)} (HL)`, fHL(U.fgli), `HL perdidos · ${varTxt(U.fgli, ly?.fgli)}${META.fgli > 0 ? ` · meta ${fHL(META.fgli)}` : ""}`, META.fgli > 0 ? (U.fgli <= META.fgli ? "mm-verde" : "mm-rojo") : ""),
+    tile(`SCL ${mesTxt(ult)} ($)`, fMonK(lastSCL), `pérdidas en $ (precio de lista) · ${varTxt(U.scl, ly?.scl)}${META.scl > 0 ? ` · meta ${fMonK(META.scl)}` : ""}`, META.scl > 0 ? (U.scl <= META.scl ? "mm-verde" : "mm-rojo") : ""),
     tile("Costo total de rotura", fMonK(U.rotTotPe), `${fHL(U.rotTotHL)} HL · almacén + entrega`),
     tile("Rotura picking / mov. picking", U.pickRatio == null ? "–" : nf0.format(U.pickRatio) + " ppm", "bultos rotos en picking ÷ bultos despachados"),
     tile("Rotura por autoelevador", fHL(U.hl.auto) + " HL", fMonK(U.pe.auto)),
     tile("Rotura por ayudante", fHL(U.hl.pick) + " HL", fMonK(U.pe.pick))));
   // ---- tabla mes a mes
-  const fila = (t, fn, fmt, cls) => el("tr", {class: cls || ""}, el("td", {style: "text-align:left"}, t), ...ms.map(m => el("td", {class: "num"}, fmt(fn(R[m])))));
-  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.2 · KPIs mes a mes", el("span", {class: "sub"}, " · diciembre parcial hasta el último día bajado")),
+  const msT = ms.slice(-13);
+  const fila = (t, fn, fmt, cls) => el("tr", {class: cls || ""}, el("td", {style: "text-align:left"}, t), ...msT.map(m => el("td", {class: "num" + (m < INICIO_34 ? " r34-hist" : "")}, fmt(fn(R[m])))));
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.2 · KPIs mes a mes", el("span", {class: "sub"}, ` · últimos ${msT.length} meses · el mes en curso va parcial hasta el último día bajado`)),
     el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
-      el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Indicador"), ...ms.map(m => el("th", {}, mesTxt(m))))),
+      el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Indicador"), ...msT.map(m => el("th", {class: m < INICIO_34 ? "r34-hist" : ""}, mesTxt(m))))),
       el("tbody", {},
         fila("WQI (ppm)", r => r.wqi, v => v == null ? "–" : nf0.format(v), "r34-k"),
         fila("FGLI (HL perdidos)", r => r.fgli, fHL, "r34-k"),
@@ -2096,13 +2107,16 @@ PAGINAS.mm_34 = {t: "3.4 Registro y Prevención de Pérdidas (M)", sinFiltros: t
         fila("Costo total de rotura ($)", r => r.rotTotPe, fMonK),
         fila("Rotura picking / mov. picking (ppm)", r => r.pickRatio, v => v == null ? "–" : nf0.format(v)),
         fila("HL despachados (base del WQI)", r => r.hlVen, fHL),
-        fila("% de HL con motivo (R3.4.1)", r => r.clasif, fPct))))));
+        fila("% de HL con motivo (R3.4.1)", r => r.clasif, fPct)))),
+    el("div", {class: "nota"}, `En gris, el historial antes de ${mesTxt(INICIO_34)}: sirve para comparar contra el año anterior, pero no tiene motivos cargados (el seguimiento fino arrancó en ${mesTxtLargo(INICIO_34).toLowerCase()}).`)));
   // ---- apertura por código de motivo (R3.4.1) en HL y $
   const uni = ST.m34u || "hl";
   const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.1 · Apertura por código de motivo", el("span", {class: "sub"}, " · cada pérdida se cuenta una sola vez")),
     el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Ver en"), seg([["hl", "HL"], ["pe", "$"], ["bu", "Bultos"]], uni, v => ST.m34u = v)));
   const fu = v => uni === "pe" ? fMonK(v) : uni === "bu" ? nf1.format(v) : fHL(v);
   const totU = m => COD34.reduce((s, c) => s + R[m][uni][c.k], 0);
+  const msA = ms;                    // (para el pareto)
+  { const ms = mmMeses().slice(-6);  // la tabla por código muestra los últimos 6 meses
   const filasCod = COD34.filter(c => ms.some(m => R[m].hl[c.k] || R[m].bu[c.k] || R[m].pe[c.k])).map(c => el("tr", {class: c.k === "recu" ? "r34-rec" : ""},
     el("td", {style: "text-align:left", title: c.d}, c.t, el("div", {class: "nota", style: "margin:2px 0 0"}, c.d)),
     ...ms.map(m => el("td", {class: "num"}, fu(R[m][uni][c.k]))),
@@ -2113,18 +2127,63 @@ PAGINAS.mm_34 = {t: "3.4 Registro y Prevención de Pérdidas (M)", sinFiltros: t
     el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Código de motivo"), ...ms.map(m => el("th", {}, mesTxt(m))), el("th", {}, "Total"))),
     el("tbody", {}, ...filasCod, filaTot))),
     el("div", {class: "nota"}, "Se muestran solo los códigos con movimientos. Códigos que se pueden asignar en “Movimientos y motivos”: " + Object.values(MOTIVOS).join(" · ") + ". Fijos (salen solos de Chess): rotura/faltante de la calle, diferencias de inventario, consumo interno y recuperado."));
-  // pareto por código (todo el período)
+  }
+  // pareto por código: desde que arrancó el seguimiento fino (antes no hay motivos)
+  { const ms = msA.filter(m => m >= INICIO_34).length ? msA.filter(m => m >= INICIO_34) : msA.slice(-3);
   const tot = COD34.filter(c => c.k !== "recu").map(c => [c, ms.reduce((s, m) => s + R[m][uni][c.k], 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const T = tot.reduce((s, x) => s + x[1], 0); let acc = 0;
   card.append(el("h3", {style: "margin-top:14px"}, "R3.4.3 · Pareto por código de motivo", el("span", {class: "sub"}, ` · ${rangoTxt(ms)}`)),
     el("div", {class: "mm-par"}, ...tot.map(([c, v]) => { acc += v; return el("div", {class: "mm-barra"}, el("span", {class: "mm-bt"}, c.t),
       el("span", {class: "mm-bb"}, el("i", {style: `width:${T ? v / T * 100 : 0}%;background:${acc / T <= 0.8 || acc - v === 0 ? "#d64545" : "#e8a3a3"}`})), el("span", {class: "mm-bv"}, `${fu(v)} · ${fPct(v / T)} · acum. ${fPct(acc / T)}`)); })),
     el("div", {class: "nota"}, "En rojo fuerte, los motivos que explican el 80% de la pérdida: ahí van las acciones del plan. El Pareto por artículo está en Resumen."));
+  }
   p.append(card);
+  p.append(card344(R, CMP));
   // ---- R3.4.4 metas + plan de acción
   p.append(plan34(ms, R, ult));
   return p;
 }};
+// R3.4.4 · regla de mejora (acordada con Ivo, dic-2026):
+// se comparan los últimos 4 meses cerrados contra los mismos 4 meses del año anterior (historial del Kardex desde ene-2025),
+// en WQI, FGLI y SCL. Si no hay año anterior para un KPI, se usa la meta (presupuesto). "Mejora" = la mayoría de los KPIs
+// comparables bajan; si empatan, decide el FGLI. R3.4.4 se cumple con mejora + acciones del plan en los últimos 4 meses.
+const rango34 = V => V.length ? (V.length > 1 ? `${mesTxt(V[0])} a ${mesTxt(V[V.length - 1])}` : mesTxt(V[0])) : "–";
+function agg34(R, ms) {
+  const r = {fgli: 0, scl: 0, rot: 0, ven: 0}, todas = ms.every(m => D.V[m]);     // el WQI solo si están las ventas de todos los meses
+  for (const m of ms) { const x = R[m]; r.fgli += x.fgli; r.scl += x.scl; r.rot += x.rotAlmHL; r.ven += x.hlVen; }
+  r.wqi = todas && r.ven > 0 ? r.rot / r.ven * 1e6 : null;
+  return r;
+}
+function comp34(R, fin) {
+  const V = [3, 2, 1, 0].map(k => sumarMes(fin, -k)).filter(m => R[m]), LY = V.map(m => sumarMes(m, -12));
+  const okLY = V.length > 0 && LY.every(m => R[m]);
+  const A = agg34(R, V), B = okLY ? agg34(R, LY) : null, META = MM.metas34 || {};
+  const kpis = [["wqi", "WQI (ppm)", v => v == null ? "–" : nf0.format(v)], ["fgli", "FGLI (HL perdidos)", fHL], ["scl", "SCL ($ perdidos)", fMonK]].map(([k, t, fmt]) => {
+    const act = A[k], ly = B ? B[k] : null, meta = META[k] > 0 ? (k === "wqi" ? META[k] : META[k] * V.length) : null;
+    const ref = act == null ? null : ly != null ? ly : meta, contra = act == null ? "" : ly != null ? "año anterior" : meta != null ? "meta" : "";
+    return {k, t, fmt, act, ly, meta, contra, mej: ref == null ? null : act <= ref, vari: ly ? (act - ly) / Math.abs(ly) : null};
+  });
+  const comp = kpis.filter(x => x.mej != null), n = comp.filter(x => x.mej).length, fg = kpis[1].mej;
+  return {V, LY, okLY, kpis, n, nComp: comp.length, mejora: comp.length ? n * 2 > comp.length || (n * 2 === comp.length && fg === true) : false};
+}
+function card344(R, C) {
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.4 · ¿Mejoramos vs el año anterior?", el("span", {class: "sub"}, ` · ${rango34(C.V)} vs ${rango34(C.LY)}`)));
+  card.append(el("div", {class: "aviso-box", style: `margin:6px 0 10px;border-left:5px solid ${C.mejora ? "#2fae6b" : "#d64545"}`},
+    el("b", {}, C.nComp ? (C.mejora ? "✅ Mejora" : "🔴 No mejora") : "Sin comparación"), C.nComp ? ` · ${C.n} de ${C.nComp} KPIs bajaron` : " · falta el historial del año anterior (se completa con la bajada de la noche) o cargar una meta"));
+  const pill = x => x.mej == null ? el("span", {class: "nota", style: "margin:0"}, "sin dato") : el("b", {style: `color:${x.mej ? "#2fae6b" : "#d64545"}`}, x.mej ? "▼ mejora" : "▲ empeora");
+  card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, ...["KPI", `Últimos 4 meses (${rango34(C.V)})`, `Año anterior (${rango34(C.LY)})`, "Variación", "Meta del período", "Contra qué", "Resultado"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+    el("tbody", {}, ...C.kpis.map(x => el("tr", {}, el("td", {style: "text-align:left"}, el("b", {}, x.t)), el("td", {class: "num"}, x.fmt(x.act)), el("td", {class: "num"}, x.ly == null ? "–" : x.fmt(x.ly)),
+      el("td", {class: "num"}, x.vari == null ? "–" : (x.vari > 0 ? "+" : "") + fPct(x.vari)), el("td", {class: "num"}, x.meta == null ? "–" : x.fmt(x.meta)), el("td", {}, x.contra || "–"), el("td", {}, pill(x))))))));
+  // mes a mes contra el mismo mes del año anterior
+  const ms = C.V, fm = (k, fmt) => m => { const a = R[m]?.[k], b = R[sumarMes(m, -12)]?.[k]; return a == null ? "–" : `${fmt(a)}${b != null ? " · LY " + fmt(b) : ""}`; };
+  const f0 = v => v == null ? "–" : nf0.format(v);
+  card.append(el("div", {class: "tw", style: "max-height:none;margin-top:8px"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Mes a mes (valor · año anterior)"), ...ms.map(m => el("th", {}, mesTxt(m))))),
+    el("tbody", {}, ...[["WQI (ppm)", "wqi", f0], ["FGLI (HL)", "fgli", fHL], ["SCL ($)", "scl", fMonK]].map(([t, k, fmt]) => el("tr", {}, el("td", {style: "text-align:left"}, t), ...ms.map(m => el("td", {class: "num"}, fm(k, fmt)(m)))))))));
+  card.append(el("div", {class: "nota"}, "Regla: se comparan los últimos 4 meses cerrados contra los mismos meses del año anterior, en WQI, FGLI y SCL. Si un KPI no tiene año anterior, se compara contra la meta (presupuesto) cargada abajo. “Mejora” = la mayoría de los KPIs bajan; si empatan, decide el FGLI. El R3.4.4 se cumple con mejora + acciones del plan cargadas en los últimos 4 meses. Los $ de todos los meses se valorizan con la lista de precios vigente cargada (precios constantes), así la comparación no la mueve la inflación. El WQI del año anterior necesita las ventas de ese año en el tablero; si no están, ese KPI no se compara."));
+  return card;
+}
 function plan34(ms, R, ult) {
   const META = MM.metas34 || {}, ACC = MM.acc34 || [];
   const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "R3.4.4 · Metas y plan de acción", el("span", {class: "sub"}, " · lo que se hace para bajar las pérdidas")));
@@ -2133,7 +2192,7 @@ function plan34(ms, R, ult) {
   if (D.esAdmin) metas.append(el("button", {class: "btn", style: "margin:0", onclick: async () => {
     const n = {}; metas.querySelectorAll("input[data-k]").forEach(i => { if (i.value !== "") n[i.dataset.k] = +i.value; });
     if (await guardarCfg("metas_34", n, "Metas guardadas.")) { MM.metas34 = n; refrescar(); } }}, "Guardar metas"));
-  card.append(metas, el("div", {class: "nota"}, "El Handbook pide que los resultados mejoren contra el año anterior (LY) o el presupuesto. Como no hay datos del año pasado en el tablero, se compara contra esta meta (o contra el mes anterior si no hay meta)."));
+  card.append(metas, el("div", {class: "nota"}, "La meta mensual hace de presupuesto: se usa en un KPI cuando no hay datos del año anterior para comparar (ver “¿Mejoramos vs el año anterior?” arriba)."));
   const accs = ACC.slice().sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
   const tabla = el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Fecha", "Código de motivo", "Problema / causa raíz", "Acción", "Responsable", "Vence", "Estado", ""].map(t => el("th", {style: "text-align:left"}, t)))));
   const tb = el("tbody");
@@ -2168,6 +2227,8 @@ function ayuda34() {
       el("div", {}, el("b", {}, "SCL · Pérdidas de la cadena de suministro"), el("div", {}, "Lo mismo que el FGLI pero en plata, para ver cuánto le pega al resultado. Acá se valoriza con el precio de lista de la LDP cargada.")),
       el("div", {}, el("b", {}, "Las 4 aperturas que pide"), el("div", {}, "1) Costo total de rotura · 2) Rotura en picking ÷ movimiento en picking · 3) Rotura por operador de autoelevador · 4) Rotura por ayudante. Las 3 y 4 salen de clasificar cada envío al PRI (Movimientos y motivos).")),
       el("div", {}, el("b", {}, "Requisitos y puntaje"), el("div", {}, "R3.4.1 pérdidas explicadas con códigos de motivo (rotura en stock y picking, diferencias de inventario, obsolescencia, robo, frescura) · R3.4.2 todo reportado en WQI, FGLI y SCL · R3.4.3 los KPIs se analizan (Pareto) · R3.4.4 hay plan de acción y los resultados mejoran vs año anterior o presupuesto (es importante mostrar avances en los últimos 4 meses). 5 = todo · 3 = R3.4.1 y falta uno · 1 = R3.4.1 y faltan dos · 0 = sin R3.4.1 o faltan tres.")),
+      el("div", {}, el("b", {}, "Cómo se mide la mejora (R3.4.4)"), el("div", {}, "Últimos 4 meses cerrados contra los mismos 4 meses del año anterior, en WQI, FGLI y SCL. Si un KPI no tiene año anterior, contra la meta. Mejora si la mayoría de los KPIs baja (si empatan, decide el FGLI). Para cumplir hace falta mejora + acciones cargadas en los últimos 4 meses.")),
+      el("div", {}, el("b", {}, "Desde cuándo"), el("div", {}, "El seguimiento fino (motivos, división por artículo, plan de acción) arranca en diciembre 2026. De enero 2025 a noviembre 2026 hay historial del Kardex sin motivos: sirve para comparar contra el año anterior.")),
       el("div", {}, el("b", {}, "Qué revisa el auditor"), el("div", {}, "Que puedas mostrar y explicar las pérdidas por código de motivo, que estén en WQI/FGLI/SCL, que se sigan y analicen, que haya acciones (ej. obsolescencia por no cumplir FEFO) y que mejoren contra el año pasado o la meta. Todo es documental: esta página es la evidencia.")),
       el("div", {}, el("b", {}, "Cómo usar esta página"), el("div", {}, "1) Clasificá los envíos al PRI y los derrames en “Movimientos y motivos”. 2) Mirá los KPIs y el Pareto. 3) Cargá metas y acciones para los motivos más grandes. 4) Revisalo una vez por mes (MCRS / reunión de resultados)."))));
   if (ST.m34Ayuda) d.open = true;
