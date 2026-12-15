@@ -2537,8 +2537,9 @@ const BELU_SHEET = "12MjFb0vXVV7v4Ya7goG2ZEKhulIkD_MBuaUbDVVW-Ec";
 const BELU_URL = `https://docs.google.com/spreadsheets/d/${BELU_SHEET}/edit`;
 const ENV_TIPOS = {"ENV.VACIOS": "Enviado a planta / paletera", "REC.VACIOS": "Recibido de planta", "REMITO": "Remito (compra)", "CARGA": "Carga a reparto",
   "DESCARGA": "Descarga de reparto", "COMODATO": "Comodato", "CTRACOMO": "Contra-comodato", "ENV.DEPOS.": "Envío a otro depósito", "REC.DEPOS.": "Recibido de otro depósito",
-  "FALTANTE": "Faltante (inventario)", "SOBRANTE": "Sobrante (inventario)"};
-const envTipo = t => ENV_TIPOS[t] || t;
+  "FALTANTE": "Faltante (inventario)", "SOBRANTE": "Sobrante (inventario)", "CTRACOMOD": "Contra-comodato"};
+const tipoBase = t => String(t).replace(/(-\d+)+$/, "");      // "REMITO-04508" (punto de venta) -> "REMITO"
+const envTipo = t => ENV_TIPOS[tipoBase(t)] || tipoBase(t);
 const ENVM = {meses: {}, belu: null, beluErr: null, beluCargando: null};
 const envBu = (e, b, u) => b + (e && e.ub > 1 ? u / e.ub : 0);           // bultos con las unidades sueltas
 const envMeses = () => Object.keys(ENVM.meses).sort();
@@ -2622,12 +2623,12 @@ PAGINAS.env_res = {t: "Stock y movimientos", sinFiltros: true, r() {
     tile("Barriles en stock", nf1.format(barP) + " pallets", `${fInt(ENVS.filter(e => e.tipo === "Barril").reduce((a, e) => a + (s[e.cod].fin || 0), 0))} barriles`),
     tile("Envases enviados a planta", nf0.format(envP) + " pallets", `en ${mesTxt(m)} · botellas y barriles`)));
   // tabla por envase: stock inicial + movimientos por tipo = stock final
-  const tipos = [...new Set(M.mov.map(r => r[1]))].sort((a, b) => Math.abs(M.mov.filter(r => r[1] === b).reduce((s, r) => s + r[4], 0)) - Math.abs(M.mov.filter(r => r[1] === a).reduce((s, r) => s + r[4], 0)));
+  const tipos = [...new Set(M.mov.map(r => tipoBase(r[1])))].sort((a, b) => Math.abs(M.mov.filter(r => tipoBase(r[1]) === b).reduce((s, r) => s + r[4], 0)) - Math.abs(M.mov.filter(r => tipoBase(r[1]) === a).reduce((s, r) => s + r[4], 0)));
   const T = el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Envase"), el("th", {}, "SKU"), el("th", {}, "Stock inicial"),
     ...tipos.map(t => el("th", {title: t}, envTipo(t))), el("th", {}, "Stock final"))),
     el("tbody", {}, ...ENVS.map(e => el("tr", {}, el("td", {style: "text-align:left"}, el("b", {}, e.n), el("span", {class: "nota", style: "margin:0"}, " · " + e.tipo)), el("td", {}, e.cod),
       el("td", {class: "num"}, envFmt(s[e.cod].ini == null ? null : envVal(e, s[e.cod].ini))),
-      ...tipos.map(t => { const v = sum(e.cod, r => r[1] === t); return el("td", {class: "num", style: v < 0 ? "color:#d64545" : v > 0 ? "color:#2fae6b" : ""}, v ? (v > 0 ? "+" : "") + envFmt(envVal(e, v)) : ""); }),
+      ...tipos.map(t => { const v = sum(e.cod, r => tipoBase(r[1]) === t); return el("td", {class: "num", style: v < 0 ? "color:#d64545" : v > 0 ? "color:#2fae6b" : ""}, v ? (v > 0 ? "+" : "") + envFmt(envVal(e, v)) : ""); }),
       el("td", {class: "num"}, el("b", {}, envFmt(s[e.cod].fin == null ? null : envVal(e, s[e.cod].fin))))))));
   p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Movimientos de ${mesTxtLargo(m).toLowerCase()}`, el("span", {class: "sub"}, ` · Casa central · hasta el ${fechaCorta(M.corte)}`)),
     el("div", {class: "tw", style: "max-height:none"}, T), el("div", {class: "nota"}, "En verde lo que entra, en rojo lo que sale. Stock inicial + movimientos = stock final (el de Chess al cierre del mes o al último día bajado).")));
