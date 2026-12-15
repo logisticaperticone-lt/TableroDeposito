@@ -2874,7 +2874,198 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
 
 // ============================================================================ navegación
 // pestañas de arriba; las que tienen varias páginas muestran una sub-barra (ABC: curva, por cancha, canchas hoy, cierres)
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ 3.2 TRAZABILIDAD DE PRODUCTO
+// Bajada chess_traza.py (solo lectura de Chess): Kardex de Casa central POR LOTE (fecha de vto.) + repartos detallados.
+// Camino: REMITO de ingreso -> lote (vto) -> stock -> CARGA (= número de planilla) -> cliente / comprobante, y al revés.
+const TZ = {listo: false, error: null, cargando: null, meses: []};
+const fVto = v => v ? String(v).slice(6, 8) + "/" + String(v).slice(4, 6) + "/" + String(v).slice(2, 4) : "sin vto";
+const fYmd = v => v ? String(v).slice(6, 8) + "/" + String(v).slice(4, 6) + "/" + String(v).slice(2, 4) : "";
+const nfB = new Intl.NumberFormat("es-AR", {maximumFractionDigits: 2});
+async function cargarTraza() {
+  const {fs, db} = FB;
+  const get = async n => { try { return (await fs.getDoc(fs.doc(db, COL_DEP, n))).data() || null; } catch (e) { console.warn(n, e.message); return null; } };
+  const doc = async n => {
+    const m = await get(n); if (!m || !m.partes) return null;
+    const ck = await idb.get(n); if (ck && ck.version === m.generado) return ck.data;
+    const ps = await Promise.all([...Array(m.partes).keys()].map(i => get(`${n}_p${i}`)));
+    const data = await desdeB64(ps.map(p => p?.d || "").join(""));
+    await idb.set(n, {version: m.generado, data}); return data;
+  };
+  const meta = await get("tz_meta");
+  const meses = Object.keys(meta?.k || {}).filter(m => (meta.r || {})[m]).sort();
+  const K = await Promise.all(meses.map(m => doc("tz_k_" + m))), R = await Promise.all(meses.map(m => doc("tz_r_" + m)));
+  armarTraza(meses, K, R, meta);
+}
+function armarTraza(meses, K, R, meta) {
+  const mov = [], art = {}, rem = new Map(), car = new Map(), lote = new Map(), lin = [], pla = {};
+  K.forEach((k, i) => {
+    if (!k) return; Object.assign(art, k.art);
+    const ym = +meses[i].replace("-", "") * 100;
+    for (const r of k.mov) {
+      const x = {f: ym + r[0], cod: r[1], vto: r[2], t: k.tipos[r[3]], nro: r[4], b: r[5], u: r[6], ser: r[7] || 0};
+      mov.push(x);
+      const kl = x.cod + "|" + x.vto; if (!lote.has(kl)) lote.set(kl, []); lote.get(kl).push(x);
+      if (x.t === "REMITO") { const kr = (x.ser ? x.ser + "-" : "") + x.nro; if (!rem.has(kr)) rem.set(kr, []); rem.get(kr).push(x); }
+      if (x.t === "CARGA") { if (!car.has(x.nro)) car.set(x.nro, []); car.get(x.nro).push(x); }
+    }
+  });
+  const ult = K.filter(Boolean).pop();
+  R.forEach(r => {
+    if (!r) return; Object.assign(pla, r.pla);
+    for (const l of r.l) lin.push({pla: l[0], cli: r.cli[l[1]], cb: r.cb[l[2]], cod: l[3], b: l[4], est: r.est[l[5]], ped: l[6], f: l[7], mot: l[8] || ""});
+  });
+  const porPla = new Map(); for (const l of lin) { if (!porPla.has(l.pla)) porPla.set(l.pla, []); porPla.get(l.pla).push(l); }
+  Object.assign(TZ, {meses, mov, art, rem, car, lote, lin, pla, porPla, fin: ult?.fin || {}, corte: ult?.corte || "", gen: meta?.actualizado || "", listo: true});
+}
+function asegurarTraza() {
+  if (TZ.listo || TZ.error) return true;
+  if (LOCAL()) { TZ.error = "La trazabilidad se ve con el tablero conectado a Firebase."; return true; }
+  if (!TZ.cargando) TZ.cargando = cargarTraza().catch(e => { TZ.error = e.message || String(e); }).finally(() => { TZ.cargando = null; refrescar(); });
+  return false;
+}
+const tzArt = cod => `${cod} · ${TZ.art[cod] || ""}`;
+// clientes de una carga para un artículo: si la carga llevó ese artículo de un solo vto, el reparto es exacto; si llevó varios, se reparte en proporción
+function clientesDeCarga(nro, cod, vto) {
+  const ks = (TZ.car.get(nro) || []).filter(x => x.cod === cod), tot = -ks.reduce((a, x) => a + x.b, 0), deVto = -ks.filter(x => x.vto === vto).reduce((a, x) => a + x.b, 0);
+  const prop = tot ? deVto / tot : 0, ls = (TZ.porPla.get(nro) || []).filter(l => l.cod === cod);
+  return {exacto: prop === 1, prop, lineas: ls.map(l => ({...l, bLote: l.b * prop}))};
+}
+// todo el camino de un lote (artículo + vto)
+function trazaLote(cod, vto) {
+  const ms = TZ.lote.get(cod + "|" + vto) || [];
+  const ing = ms.filter(x => x.t === "REMITO"), cargas = ms.filter(x => x.t === "CARGA"), dev = ms.filter(x => x.t === "DESCARGA");
+  const otros = ms.filter(x => !["REMITO", "CARGA", "DESCARGA"].includes(x.t));
+  const nros = [...new Set(cargas.map(x => x.nro))];
+  const salidas = nros.map(n => { const c = clientesDeCarga(n, cod, vto); return {nro: n, f: cargas.find(x => x.nro === n).f, b: -cargas.filter(x => x.nro === n).reduce((a, x) => a + x.b, 0), ...c}; });
+  const stock = TZ.fin[cod]?.[vto]?.[0] ?? 0;
+  const s = arr => arr.reduce((a, x) => a + x.b, 0);
+  return {cod, vto, ing, salidas, dev, otros, stock, tIng: s(ing), tCar: -s(cargas), tDev: s(dev), tOtros: s(otros)};
+}
+function csvDescarga(nombre, cab, filas) {
+  const lin = [cab.join(";"), ...filas.map(f => f.map(c => String(c ?? "").replace(/;/g, ",")).join(";"))];
+  el("a", {href: URL.createObjectURL(new Blob(["﻿" + lin.join("\n")], {type: "text/csv"})), download: nombre}).click();
+}
+function filasRecall(T) {
+  const out = [];
+  for (const s of T.salidas) for (const l of s.lineas) { const p = TZ.pla[s.nro] || [];
+    out.push([fVto(T.vto), T.cod, TZ.art[T.cod] || "", s.nro, fYmd(s.f), p[1] || "", p[2] || "", p[3] || "", l.cli, l.cb, fYmd(l.f), nfB.format(l.b), nfB.format(l.bLote), s.exacto ? "exacto" : "proporcional", l.est, l.mot]); }
+  return out;
+}
+const CAB_RECALL = ["Vto lote", "Código", "Artículo", "Carga/planilla", "Fecha carga", "Transporte", "Chofer", "Patente", "Cliente", "Comprobante", "Fecha entrega", "Bultos del artículo", "Bultos del lote", "Asignación", "Estado", "Motivo rechazo"];
+function vistaLote(T, abierto = true) {
+  const dif = T.tIng + T.tDev + T.tOtros - T.tCar;
+  const det = el("details", {class: "card", open: abierto || null},
+    el("summary", {style: "cursor:pointer;font-weight:600"}, `${tzArt(T.cod)} · lote vto ${fVto(T.vto)} — entraron ${nfB.format(T.tIng)} · cargados ${nfB.format(T.tCar)} · devueltos ${nfB.format(T.tDev)} · en stock ${nfB.format(T.stock)}`));
+  det.append(el("div", {class: "tiles"},
+    tile("Ingresó por remito", nfB.format(T.tIng), T.ing.map(x => `REM ${x.ser ? x.ser + "-" : ""}${x.nro} (${fYmd(x.f)})`).join(" · ") || "sin remito en el período"),
+    tile("Salió en cargas", nfB.format(T.tCar), `${T.salidas.length} cargas · ${new Set(T.salidas.flatMap(s => s.lineas.map(l => l.cli))).size} clientes`),
+    tile("Volvió (descargas)", nfB.format(T.tDev), "rechazos o devoluciones del reparto"),
+    tile("Otros movimientos", nfB.format(T.tOtros), [...new Set(T.otros.map(x => x.t))].join(", ") || "—"),
+    tile("Stock hoy en este lote", nfB.format(T.stock), TZ.corte ? "al " + fechaCorta(TZ.corte) : "", T.stock < 0 ? "alerta" : "")));
+  if (T.salidas.length) {
+    det.append(el("div", {style: "display:flex;justify-content:space-between;align-items:center;margin:6px 0"}, el("b", {}, "Cargas y clientes"),
+      el("button", {class: "btn", onclick: () => csvDescarga(`recall_${T.cod}_${T.vto}.csv`, CAB_RECALL, filasRecall(T))}, "Descargar lista para recall (CSV)")));
+    det.append(tablaSimple(["Carga", "Fecha", "Bultos del lote", "Cliente", "Comprobante", "Bultos", "Estado"],
+      T.salidas.flatMap(s => { const ls = s.lineas.length ? s.lineas : [null];
+        return ls.map((l, i) => [i ? "" : `CAR ${s.nro}` + (s.exacto ? "" : ` (comparte con otros vto: ${Math.round(s.prop * 100)}%)`), i ? "" : fYmd(s.f), i ? "" : nfB.format(s.b),
+          l ? l.cli : el("span", {class: "nota"}, "sin datos de reparto"), l ? l.cb : "", l ? nfB.format(l.bLote) : "", l ? l.est + (l.mot ? " · " + l.mot : "") : ""]); }), 420));
+  }
+  if (Math.abs(dif - T.stock) > 0.01 && T.ing.length) det.append(el("div", {class: "nota"}, `Conciliación del período: ingresos + devoluciones + otros − cargas = ${nfB.format(dif)}; stock del lote = ${nfB.format(T.stock)}. La diferencia es el stock que ya había antes del primer mes bajado o movimientos sin vto.`));
+  return det;
+}
+function ayudaTraza() {
+  const it = [["Qué es", "DPO Almacén 3.2: el camino de cada producto desde que entra con el remito de Quilmes hasta el cliente. El lote es la fecha de vencimiento (panel Lotes - Frescura de Chess)."],
+    ["De dónde sale", "Kardex de Casa central con detalle de frescura (cada REMITO, CARGA y DESCARGA con su vto) y el reporte de repartos detallado (planilla = número de carga → cliente y comprobante). Bajada de la noche, solo lectura."],
+    ["Exacto o proporcional", "Si una carga llevó un artículo de un solo vto, los clientes de ese artículo en esa carga son exactos. Si llevó el mismo artículo de dos vtos, se reparte en proporción y se marca."],
+    ["Recall / simulacro", "Pestaña “Por remito” o “Por artículo y lote”: elegís el lote y bajás la lista de clientes (CSV) para la planilla de recall, con chofer, patente, comprobante y estado de la entrega."],
+    ["Lotes a corregir", "Lotes con saldo negativo o bultos sin vto: pasa cuando en Chess se carga o mueve sin elegir el lote correcto. Para el R3.2.1 conviene corregirlos."]];
+  const d = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
+  if (ST.tzAyuda) d.open = true; d.addEventListener("toggle", () => { ST.tzAyuda = d.open; });
+  return d;
+}
+function tzBuscador(ph, val, set) {
+  const i = el("input", {type: "search", placeholder: ph, value: val || "", style: "width:340px;padding:6px 10px;border:1px solid #d5d9e0;border-radius:6px"});
+  let tm; i.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { set(i.value); refrescar(); setTimeout(() => { const n = document.querySelector("input[type=search]"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 350); });
+  return i;
+}
+const tzLink = (txt, fn) => el("a", {href: "#", onclick: e => { e.preventDefault(); fn(); guardarEstado(); refrescar(); }}, txt);
+PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarTraza()) return el("div", {class: "card"}, "Cargando trazabilidad…");
+  p.append(ayudaTraza());
+  if (TZ.error) { p.append(el("div", {class: "card"}, TZ.error)); return p; }
+  if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Todavía no hay datos de trazabilidad: se bajan con la corrida de la noche (o la opción “Depósito: trazabilidad” de la bajada).")); return p; }
+  p.append(el("div", {class: "nota", style: "margin:4px 0 10px"}, `Datos de ${rangoTxt(TZ.meses)} · Kardex al ${fechaCorta(TZ.corte)} · ${nf0.format(TZ.rem.size)} remitos de ingreso · ${nf0.format(TZ.car.size)} cargas · ${nf0.format(TZ.porPla.size)} planillas de reparto · actualizado ${fLocal(TZ.gen)}`));
+  const modo = ST.tzModo || "cli";
+  p.append(el("div", {style: "margin-bottom:12px"}, seg([["cli", "Por cliente"], ["lote", "Por artículo y lote"], ["rem", "Por remito (recall)"], ["car", "Por carga"], ["neg", "Lotes a corregir"]], modo, k => { ST.tzModo = k; })));
+  const q = norm(ST.tzQ || "");
+  if (modo === "cli") {
+    p.append(el("div", {class: "card"}, el("b", {}, "Cliente o comprobante "), tzBuscador("número o nombre de cliente, o FACTURA-…", ST.tzQ, v => { ST.tzQ = v; })));
+    if (q.length < 3) return p;
+    const ls = TZ.lin.filter(l => norm(l.cli).includes(q) || norm(l.cb).includes(q)).sort((a, b) => b.f - a.f || a.cb.localeCompare(b.cb));
+    if (!ls.length) { p.append(el("div", {class: "card"}, "No encontré entregas con ese texto.")); return p; }
+    const filas = ls.slice(0, 600).map(l => {
+      const ks = (TZ.car.get(l.pla) || []).filter(x => x.cod === l.cod), vtos = [...new Set(ks.map(x => x.vto))];
+      const rems = [...new Set(vtos.flatMap(v => (TZ.lote.get(l.cod + "|" + v) || []).filter(x => x.t === "REMITO").map(x => `${x.ser ? x.ser + "-" : ""}${x.nro} (${fYmd(x.f)})`)))];
+      return [fYmd(l.f), l.cli, l.cb, tzLink(`CAR ${l.pla}`, () => { ST.tzModo = "car"; ST.tzCar = l.pla; }), tzArt(l.cod), nfB.format(l.b), l.est + (l.mot ? " · " + l.mot : ""),
+        el("span", {}, ...vtos.flatMap((v, i) => [i ? " · " : "", tzLink(fVto(v), () => { ST.tzModo = "lote"; ST.tzCod = l.cod; ST.tzVto = v; ST.tzQ = String(l.cod); })])) , rems.join(" · ") || el("span", {class: "nota"}, "remito anterior al período")];
+    });
+    p.append(el("div", {class: "card"}, el("b", {}, `${nf0.format(ls.length)} líneas entregadas`, ls.length > 600 ? " (se muestran 600)" : ""),
+      tablaSimple(["Entrega", "Cliente", "Comprobante", "Carga", "Artículo", "Bultos", "Estado", "Lote (vto)", "Remito de ingreso"], filas, 560)));
+    return p;
+  }
+  if (modo === "lote") {
+    p.append(el("div", {class: "card"}, el("b", {}, "Artículo "), tzBuscador("código o descripción", ST.tzQ, v => { ST.tzQ = v; ST.tzCod = null; })));
+    const cods = Object.keys(TZ.art).filter(c => q && (c === q || norm(TZ.art[c]).includes(q) || c.startsWith(q))).slice(0, 30);
+    if (!ST.tzCod && cods.length === 1) ST.tzCod = +cods[0];
+    if (!ST.tzCod) { if (q) p.append(el("div", {class: "card"}, cods.length ? el("div", {}, ...cods.map(c => el("div", {}, tzLink(tzArt(c), () => { ST.tzCod = +c; })))) : "No encontré artículos.")); return p; }
+    const cod = ST.tzCod, vtos = [...new Set([...TZ.lote.keys()].filter(k => k.startsWith(cod + "|")).map(k => +k.split("|")[1]).concat(Object.keys(TZ.fin[cod] || {}).map(Number)))].sort((a, b) => b - a);
+    p.append(el("div", {class: "card"}, el("b", {}, tzArt(cod)), el("div", {class: "nota"}, "Lotes del artículo (stock al " + fechaCorta(TZ.corte) + "):"),
+      tablaSimple(["Lote (vto)", "Stock hoy", "Ingresos", "Cargado", ""], vtos.map(v => { const T = trazaLote(cod, v); return [fVto(v), nfB.format(T.stock), nfB.format(T.tIng), nfB.format(T.tCar), tzLink("ver camino", () => { ST.tzVto = v; })]; }), 260)));
+    if (ST.tzVto != null && vtos.includes(ST.tzVto)) p.append(vistaLote(trazaLote(cod, ST.tzVto)));
+    return p;
+  }
+  if (modo === "rem") {
+    const lista = [...TZ.rem.entries()].map(([k, xs]) => ({k, f: xs[0].f, b: xs.reduce((a, x) => a + x.b, 0), n: new Set(xs.map(x => x.cod)).size})).sort((a, b) => b.f - a.f);
+    p.append(el("div", {class: "card"}, el("b", {}, "Remito de ingreso "), tzBuscador("número de remito", ST.tzQ, v => { ST.tzQ = v; ST.tzRem = null; })));
+    const fl = lista.filter(r => !q || r.k.includes(q));
+    if (!ST.tzRem && fl.length === 1) ST.tzRem = fl[0].k;
+    if (!ST.tzRem) { p.append(el("div", {class: "card"}, tablaSimple(["Remito", "Fecha", "SKUs", "Bultos", ""], fl.slice(0, 200).map(r => [`REM ${r.k}`, fYmd(r.f), r.n, nfB.format(r.b), tzLink("ver caminos", () => { ST.tzRem = r.k; })]), 480))); return p; }
+    const xs = TZ.rem.get(ST.tzRem) || [], lotes = [...new Map(xs.map(x => [x.cod + "|" + x.vto, x])).values()];
+    const Ts = lotes.map(x => trazaLote(x.cod, x.vto));
+    p.append(el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between;align-items:center"},
+      el("b", {}, `REM ${ST.tzRem} · ${fYmd(xs[0]?.f)} · ${lotes.length} lotes · ${nfB.format(xs.reduce((a, x) => a + x.b, 0))} bultos`),
+      el("span", {}, tzLink("← todos los remitos", () => { ST.tzRem = null; ST.tzQ = ""; }), " ", el("button", {class: "btn", onclick: () => csvDescarga(`recall_REM_${ST.tzRem}.csv`, CAB_RECALL, Ts.flatMap(filasRecall))}, "Descargar lista para recall (CSV)"))),
+      el("div", {class: "nota"}, "El recall va por lote: se siguen todos los bultos de ese artículo y vto, también los que entraron con otros remitos.")));
+    Ts.forEach((T, i) => p.append(vistaLote(T, i === 0)));
+    return p;
+  }
+  if (modo === "car") {
+    p.append(el("div", {class: "card"}, el("b", {}, "Carga / planilla "), tzBuscador("número de carga (ej. 31512)", ST.tzCar ? String(ST.tzCar) : "", v => { ST.tzCar = +v.replace(/\D/g, "") || null; })));
+    const nro = ST.tzCar; if (!nro) return p;
+    const ks = TZ.car.get(nro) || [], ls = TZ.porPla.get(nro) || [], pl = TZ.pla[nro] || [];
+    if (!ks.length && !ls.length) { p.append(el("div", {class: "card"}, "No encontré esa carga.")); return p; }
+    p.append(el("div", {class: "card"}, el("b", {}, `CAR ${nro} · ${fYmd(pl[0] || ks[0]?.f)} · ${pl[1] || ""} · ${pl[2] || ""} · ${pl[3] || ""}`),
+      el("div", {class: "nota"}, "Qué lotes subieron al camión (Kardex):"),
+      tablaSimple(["Artículo", "Lote (vto)", "Bultos"], ks.map(x => [tzArt(x.cod), tzLink(fVto(x.vto), () => { ST.tzModo = "lote"; ST.tzCod = x.cod; ST.tzVto = x.vto; ST.tzQ = String(x.cod); }), nfB.format(-x.b)]), 300),
+      el("div", {class: "nota", style: "margin-top:8px"}, "A quién se entregó (reparto):"),
+      tablaSimple(["Cliente", "Comprobante", "Artículo", "Bultos", "Estado"], ls.map(l => [l.cli, l.cb, tzArt(l.cod), nfB.format(l.b), l.est + (l.mot ? " · " + l.mot : "")]), 420)));
+    return p;
+  }
+  // lotes a corregir
+  const malos = [];
+  for (const [cod, vs] of Object.entries(TZ.fin)) for (const [v, [b]] of Object.entries(vs)) if (b < 0 || (+v === 0 && b)) malos.push([+cod, +v, b]);
+  malos.sort((a, b) => a[2] - b[2]);
+  p.append(el("div", {class: "tiles"}, tile("Lotes con saldo negativo", nf0.format(malos.filter(m => m[2] < 0).length), "se cargó o movió más de lo que había en ese vto", "alerta"),
+    tile("Artículos con bultos sin vto", nf0.format(malos.filter(m => !m[1]).length), "stock sin lote asignado")));
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between"}, el("b", {}, `Stock por lote al ${fechaCorta(TZ.corte)} que hay que corregir en Chess`),
+    el("button", {class: "btn", onclick: () => csvDescarga("lotes_a_corregir.csv", ["Código", "Artículo", "Vto", "Bultos"], malos.map(m => [m[0], TZ.art[m[0]] || "", fVto(m[1]), nfB.format(m[2])]))}, "Descargar CSV")),
+    tablaSimple(["Artículo", "Lote (vto)", "Bultos", "Otros lotes del artículo"], malos.map(([cod, v, b]) => [tzArt(cod), fVto(v), nfB.format(b),
+      Object.entries(TZ.fin[cod] || {}).filter(([w]) => +w !== v).map(([w, [x]]) => `${fVto(+w)}: ${nfB.format(x)}`).join(" · ")]), 560)));
+  return p;
+}};
+
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
