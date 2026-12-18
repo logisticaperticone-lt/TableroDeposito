@@ -286,6 +286,11 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .mm-div-c{display:grid;gap:8px}.mm-div-a{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff}
 .mm-div-l{display:grid;gap:4px;margin:4px 0}.mm-div-p{display:flex;gap:6px;align-items:center}
 .tt td.r34-hist,.tt th.r34-hist{color:#8a94a6;background:#f7f8fa}
+
+.card-ed{position:absolute;top:8px;right:10px;font-size:11px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.85);color:var(--ink2);cursor:pointer;opacity:.45}
+.card:hover>.card-ed{opacity:1}
+.card-msg{border-left:4px solid var(--accent);background:rgba(255,255,255,.7);border-radius:6px;padding:7px 10px;margin:6px 0 10px;font-size:13px}
+.card>h3{padding-right:70px}
 </style>
 </head>
 <body>
@@ -2497,6 +2502,55 @@ function ayudaMermas() {
 // Se guarda en deposito_config/notas y lo ven todos los usuarios.
 const NOTA_TIPOS = {prueba: ["🧪 En prueba", "#fff6db", "#f2d27a", "#6b5000"], nousar: ["⛔ Todavía no usar", "#fde2e2", "#f0b4b4", "#9b1c1c"], info: ["ℹ️ Aviso", "#eef5fe", "#b9d6fb", "#1d4ed8"], ok: ["✅ Lista", "#dff3e8", "#9fd6b6", "#11663a"]};
 let NOTA_EDIT = null;
+// ---- notas y color de fondo por tarjeta (se guardan con las notas de página, clave "c:<página>|<título>")
+const CARD_COLORES = [["", "Blanco"], ["#fff8db", "Amarillo"], ["#e6f6ec", "Verde"], ["#fdecec", "Rojo"], ["#e8f0fe", "Azul"], ["#fff0e0", "Naranja"], ["#f1f3f5", "Gris"]];
+let CARD_EDIT = null;
+function claveCard(c, usadas) {
+  const h = c.querySelector(":scope > h3, :scope > .th h3, h3");
+  let t = h ? [...h.childNodes].filter(n => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains("sub"))).map(n => n.textContent).join(" ") : "";
+  t = t.replace(/[\d.,:/]+/g, "#").replace(/\s+/g, " ").trim().slice(0, 80) || "tarjeta";
+  let k = "c:" + ST.pag + "|" + t, i = 2; while (usadas.has(k)) k = "c:" + ST.pag + "|" + t + " #" + i++;
+  usadas.add(k); return k;
+}
+function decorarCards(raiz) {
+  const usadas = new Set();
+  raiz.querySelectorAll(".card").forEach(c => {
+    if (c.closest(".card-edit")) return;
+    const k = c.dataset.ck || (c.dataset.ck = claveCard(c, usadas)); usadas.add(k);
+    if (c.dataset.decorada === "1") return; c.dataset.decorada = "1";
+    const n = (D.notas || {})[k];
+    if (n?.bg) c.style.background = n.bg;
+    c.style.position = c.style.position || "relative";
+    const h = c.querySelector("h3");
+    const insertar = nodo => { if (h && h.parentNode) h.after(nodo); else c.prepend(nodo); };
+    if (CARD_EDIT === k && D.esAdmin) {
+      let bg = n?.bg || "";
+      const sw = el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"}, ...CARD_COLORES.map(([v, t]) => el("button", {class: "btn", title: t, style: `margin:0;min-width:0;padding:4px 10px;background:${v || "#fff"};${v === bg ? "outline:2px solid var(--accent)" : ""}`,
+        onclick: e => { bg = v; c.style.background = v; sw.querySelectorAll("button").forEach(b => b.style.outline = ""); e.currentTarget.style.outline = "2px solid var(--accent)"; }}, t)));
+      const txt = el("textarea", {class: "inp", rows: "3", style: "width:100%;margin:4px 0;font:inherit", placeholder: "Mensaje para esta tabla (lo ven todos). Ej.: Ojo, diciembre está incompleto hasta subir el PBI del mes."});
+      txt.value = n?.txt || "";
+      const guardar = async datos => { const nuevas = {...(D.notas || {})}; if (datos) nuevas[k] = datos; else delete nuevas[k];
+        if (await guardarCfg("notas", {n: nuevas}, datos ? "Guardado: ya lo ven todos." : "Quitado.")) { D.notas = nuevas; CARD_EDIT = null; refrescar(); } };
+      insertar(el("div", {class: "nota-pag edit card-edit", style: "margin:8px 0"}, el("b", {}, "Fondo y mensaje de esta tabla"), sw, txt,
+        el("div", {style: "display:flex;gap:6px"},
+          el("button", {class: "btn prim", style: "margin:0", onclick: () => { const v = txt.value.trim(); if (!v && !bg) return guardar(null);
+            guardar({bg, txt: v, por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}); }}, "Guardar"),
+          n ? el("button", {class: "btn", style: "margin:0", onclick: () => guardar(null)}, "Quitar todo") : "",
+          el("button", {class: "btn", style: "margin:0", onclick: () => { CARD_EDIT = null; refrescar(); }}, "Cancelar"))));
+    } else if (n?.txt) {
+      insertar(el("div", {class: "card-msg"}, el("div", {style: "white-space:pre-wrap"}, n.txt),
+        el("div", {class: "mini", style: "opacity:.7;margin-top:2px"}, [n.por ? n.por.split("@")[0] : "", n.fecha ? fechaCorta(n.fecha.slice(0, 10)) : ""].filter(Boolean).join(" · "))));
+    }
+    if (D.esAdmin && CARD_EDIT !== k) c.append(el("button", {class: "card-ed", title: "Editar fondo y mensaje de esta tabla", onclick: () => { CARD_EDIT = k; refrescar(); }}, "✎ Editar"));
+  });
+}
+let CARD_OBS = null;
+function observarCards(main) {
+  if (CARD_OBS) CARD_OBS.disconnect();
+  let pend = false;
+  CARD_OBS = new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; try { decorarCards(main); } catch (e) { console.error(e); } }); });
+  CARD_OBS.observe(main, {childList: true, subtree: true});
+}
 function notaPagina(k) {
   const n = (D.notas || {})[k], adm = D.esAdmin;
   if (NOTA_EDIT === k && adm) {
@@ -2767,19 +2821,21 @@ async function guardarPBI(pv) {
 // Chess (Kardex de la paleta CHEP 2777) contra los movimientos del PBI "DS Paletas", flujo contra flujo, mes a mes
 function cardChessVsDS(F) {
   const esChep = x => /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal);
-  const ms = [...new Set(F.filter(esChep).map(x => x.f.slice(0, 7)))].filter(m => ENVM.meses[m]).sort();
-  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Chess vs PBI DS Paletas · paleta CHEP", el("span", {class: "sub"}, " · flujo contra flujo, mes a mes")));
+  const A = PBI.aud, hastaP = F.map(x => x.f).sort().pop() || "";
+  const ms = [...new Set(F.filter(esChep).map(x => x.f.slice(0, 7)))].filter(m => ENVM.meses[m] && m >= A.desde.slice(0, 7)).sort();
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Chess vs PBI DS Paletas · paleta CHEP", el("span", {class: "sub"}, ` · flujo contra flujo desde la auditoría del ${fechaCorta(A.fecha)}`)));
   if (!ms.length) { card.append(el("div", {class: "nota"}, "No hay meses con datos de los dos lados (PBI cargado y Kardex de Chess bajado).")); return card; }
   const rows = ms.map(m => {
-    const P = F.filter(x => esChep(x) && x.f.slice(0, 7) === m), sP = fn => P.filter(fn).reduce((s, x) => s + x.bu, 0);
-    const M = ENVM.meses[m], sC = re => M.mov.filter(r => r[3] === 2777 && re.test(tipoBase(r[1]))).reduce((s, r) => s + r[4], 0);
-    return {m, pRet: -sP(x => /RETIRO/i.test(x.mov)), cRem: sC(/^REMITO$/), pDev: sP(x => !/RETIRO/i.test(x.mov) && x.cen !== "FR"), cEnv: -sC(/^ENV\.VACIOS$/),
-      pFR: sP(x => !/RETIRO/i.test(x.mov) && x.cen === "FR"), cCom: -sC(/^(COMODATO|CTRACOMO)$/), cAj: sC(/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/), cRep: sC(/^(CARGA|DESCARGA)$/), fin: M.fin?.["2777"]?.[0]};
+    const M = ENVM.meses[m], ini = m === A.desde.slice(0, 7) ? A.desde : m + "-01", finP = [M.corte, hastaP].sort()[0], dI = +ini.slice(8, 10), dF = +finP.slice(8, 10);
+    const P = F.filter(x => esChep(x) && x.f >= ini && x.f <= finP), sP = fn => P.filter(fn).reduce((s, x) => s + x.bu, 0);
+    const sC = re => M.mov.filter(r => r[3] === 2777 && r[0] >= dI && r[0] <= dF && re.test(tipoBase(r[1]))).reduce((s, r) => s + r[4], 0);
+    return {m, ini, finP, pRet: -sP(x => /RETIRO/i.test(x.mov)), cRem: sC(/^REMITO$/), pDev: sP(x => !/RETIRO/i.test(x.mov) && x.cen !== "FR"), cEnv: -sC(/^ENV\.VACIOS$/),
+      pFR: sP(x => !/RETIRO/i.test(x.mov) && x.cen === "FR"), cCom: -sC(/^(COMODATO|CTRACOMO)$/), cAj: sC(/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/), cRep: sC(/^(CARGA|DESCARGA)$/), fin: chessStockAl(finP)};
   });
   const tot = k => rows.reduce((s, r) => s + (r[k] || 0), 0), T = {m: "Total", ...Object.fromEntries(["pRet", "cRem", "pDev", "cEnv", "pFR", "cCom", "cAj", "cRep"].map(k => [k, tot(k)])), fin: null};
   const dif = (a, b) => { const d = b - a; return el("td", {class: "num", style: Math.abs(d) > Math.max(30, Math.abs(a) * 0.05) ? "color:#d64545;font-weight:600" : "color:#2fae6b"}, d ? (d > 0 ? "+" : "") + fInt(d) : "✓"); };
   const sg = v => v ? (v > 0 ? "+" : "") + fInt(v) : "";
-  const fila = (r, tot) => el("tr", {style: tot ? "font-weight:700;border-top:2px solid #c9ced6" : ""}, el("td", {style: "text-align:left"}, tot ? "Total" : mesTxtLargo(r.m)),
+  const fila = (r, tot) => el("tr", {style: tot ? "font-weight:700;border-top:2px solid #c9ced6" : ""}, el("td", {style: "text-align:left"}, tot ? "Total desde la auditoría" : `${fechaCorta(r.ini)} al ${fechaCorta(r.finP)}`),
     el("td", {class: "num"}, fInt(r.pRet)), el("td", {class: "num"}, fInt(r.cRem)), dif(r.pRet, r.cRem),
     el("td", {class: "num"}, fInt(r.pDev)), el("td", {class: "num"}, fInt(r.cEnv)), dif(r.pDev, r.cEnv),
     el("td", {class: "num"}, fInt(r.pFR)), el("td", {class: "num"}, fInt(r.cCom)), dif(r.pFR, r.cCom),
@@ -2787,11 +2843,12 @@ function cardChessVsDS(F) {
   const th = (t, tip, izq) => el("th", {title: tip || "", style: izq ? "text-align:left" : ""}, t);
   card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
     el("thead", {}, el("tr", {}, th("", "", true), el("th", {colspan: 3}, "Entran con producto"), el("th", {colspan: 3}, "Vacías devueltas a planta"), el("th", {colspan: 3}, "Dejadas en supermercados"), el("th", {colspan: 3}, "Solo Chess")),
-      el("tr", {}, th("Mes", "", true), th("PBI retiros", "Retiros de todos los centros (en positivo)"), th("Chess REMITO"), th("Dif.", "Chess − PBI"),
+      el("tr", {}, th("Período", "", true), th("PBI retiros", "Retiros de todos los centros (en positivo)"), th("Chess REMITO"), th("Dif.", "Chess − PBI"),
         th("PBI ingresos", "Ingresos en planta (AND, MZA, ZTE, CHEP LP…) sin FR"), th("Chess ENV.VACIOS"), th("Dif.", "Chess − PBI"),
         th("PBI ingresos FR", "Paletas que Quilmes acredita por los remitos de supermercados"), th("Chess comodatos", "COMODATO − contra-comodato"), th("Dif.", "Chess − PBI"),
-        th("Ajustes", "FALTANTE / SOBRANTE del Kardex (ej. auditoría)"), th("Reparto", "DESCARGA − CARGA"), th("Stock fin de mes"))),
+        th("Ajustes", "FALTANTE / SOBRANTE del Kardex (ej. auditoría)"), th("Reparto", "DESCARGA − CARGA"), th("Stock Chess", "Al final del período"))),
     el("tbody", {}, ...rows.map(r => fila(r)), fila(T, true)))));
+  card.append(el("div", {class: "nota"}, `Se cuentan los movimientos desde el ${fechaCorta(A.desde)} (después del conteo) hasta el ${fechaCorta(hastaP)}, el último día del PBI cargado; los dos lados se cortan en la misma fecha. La fecha de la auditoría se cambia en la tabla de la fórmula de Quilmes, más abajo.`));
   card.append(el("div", {class: "nota"}, "Cómo leerla: si las entradas cierran (diferencia chica) pero en supermercados Chess tiene menos que el PBI, esas paletas salieron sin comodato en Chess y el stock de Chess queda inflado hasta que un conteo lo ajusta (columna Ajustes). En devoluciones, Chess de más = vacías que mandamos y Quilmes todavía no acreditó (tránsito de fin de mes, paletera o scrap). En rojo: diferencias de más de 30 paletas y del 5%."));
   return card;
 }
@@ -3170,7 +3227,7 @@ function refrescar() {
   $("#filtros").classList.toggle("hidden", !!PAGINAS[ST.pag].sinFiltros);
   const main = $("#main"); main.innerHTML = "";
   const t0 = performance.now();
-  try { const sb = subBarra(); if (sb) main.append(sb); const np = notaPagina(ST.pag); if (np) main.append(np); main.append(PAGINAS[ST.pag].r()); }
+  try { const sb = subBarra(); if (sb) main.append(sb); const np = notaPagina(ST.pag); if (np) main.append(np); main.append(PAGINAS[ST.pag].r()); decorarCards(main); observarCards(main); }
   catch (e) { console.error(e); main.append(el("div", {class: "card"}, el("h3", {}, "Algo falló al armar esta página"), el("div", {class: "nota"}, String(e.message || e)))); }
   console.log(`página ${ST.pag}: ${Math.round(performance.now() - t0)} ms`);
 }
