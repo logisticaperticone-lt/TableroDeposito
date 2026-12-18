@@ -2716,13 +2716,14 @@ PAGINAS.env_mov = {t: "Movimientos", sinFiltros: true, r() {
 // El PBI llega nuevo cada semana: se exporta la tabla de "Movimientos" a Excel y se sube acá (deposito_config/pbi_chep, en partes).
 // Deuda de partida: la del cierre de noviembre 2026 (−3.228 paletas, dato de Ivo); se puede cambiar.
 const MESES_N = {enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12};
-const PBI = {cargado: false, cargando: null, meta: null, filas: [], deuda: {saldo: -3228, fecha: "2026-11-30"}, msg: "", prev: null};
+const PBI = {cargado: false, cargando: null, meta: null, filas: [], deuda: {saldo: -3228, fecha: "2026-11-30"}, aud: {fecha: "2026-10-05", cant: 4877, desde: "2026-10-06"}, msg: "", prev: null};
 async function cargarPBI() {
   if (PBI.cargado || PBI.cargando) return;
   PBI.cargando = (async () => {
     if (LOCAL()) { const j = D.mermasLocal?.pbi; if (j) { PBI.meta = j.meta; PBI.filas = j.filas; } return; }
     const {fs, db} = FB, get = async n => { try { return (await fs.getDoc(fs.doc(db, COL_CFG, n))).data() || null; } catch { return null; } };
-    const [meta, deu] = await Promise.all([get("pbi_chep"), get("deuda_chep")]);
+    const [meta, deu, aud] = await Promise.all([get("pbi_chep"), get("deuda_chep"), get("auditoria_chep")]);
+    if (aud && aud.fecha) PBI.aud = {fecha: aud.fecha, cant: +aud.cant || 0, desde: aud.desde || aud.fecha};
     if (deu && deu.fecha) PBI.deuda = {saldo: +deu.saldo || 0, fecha: deu.fecha};
     if (meta && meta.partes) { const ps = await Promise.all([...Array(meta.partes).keys()].map(i => get("pbi_chep_" + i))); PBI.filas = ps.flatMap(p => JSON.parse(p?.f || "[]")); PBI.meta = meta; }
   })().catch(e => { PBI.msg = "No pude leer los movimientos del PBI: " + e.message; }).finally(() => { PBI.cargado = true; PBI.cargando = null; refrescar(); });
@@ -2794,6 +2795,53 @@ function cardChessVsDS(F) {
   card.append(el("div", {class: "nota"}, "Cómo leerla: si las entradas cierran (diferencia chica) pero en supermercados Chess tiene menos que el PBI, esas paletas salieron sin comodato en Chess y el stock de Chess queda inflado hasta que un conteo lo ajusta (columna Ajustes). En devoluciones, Chess de más = vacías que mandamos y Quilmes todavía no acreditó (tránsito de fin de mes, paletera o scrap). En rojo: diferencias de más de 30 paletas y del 5%."));
   return card;
 }
+// Stock teórico de paletas CHEP desde la última auditoría: conteo + movimientos que registró Quilmes (PBI) -> ajuste sugerido en Chess
+function chessStockAl(d) {      // stock de la paleta CHEP en Chess al final del día d (AAAA-MM-DD)
+  const M = ENVM.meses[d.slice(0, 7)]; if (!M || M.fin?.["2777"] == null) return null;
+  const dd = +d.slice(8, 10); return M.fin["2777"][0] - M.mov.filter(r => r[3] === 2777 && r[0] > dd).reduce((s, r) => s + r[4], 0);
+}
+function cardAjusteCHEP(F) {
+  const A = PBI.aud, esChep = x => /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal);
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Stock teórico de paletas desde la auditoría y ajuste sugerido", el("span", {class: "sub"}, ` · auditoría del ${fechaCorta(A.fecha)}: ${fInt(A.cant)} paletas`)));
+  if (D.esAdmin) {
+    const fi = el("input", {class: "inp", type: "date", value: A.fecha, style: "min-width:0"}), ci = el("input", {class: "inp", type: "number", value: A.cant, style: "width:90px;min-width:0"}), di = el("input", {class: "inp", type: "date", value: A.desde, style: "min-width:0"});
+    card.append(el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Auditoría"), fi, ci, " paletas (físico + tránsito) · ", el("b", {class: "lb"}, "contar movimientos desde"), di,
+      el("button", {class: "btn", style: "margin:0", onclick: async () => { const n = {fecha: fi.value, cant: +ci.value, desde: di.value || fi.value}; if (await guardarCfg("auditoria_chep", n, "Auditoría guardada.")) { PBI.aud = n; refrescar(); } }}, "Guardar")));
+  }
+  const hastaP = F.map(x => x.f).sort().pop(), ms = envMeses().filter(m => m >= A.desde.slice(0, 7));
+  if (!ms.length) { card.append(el("div", {class: "nota"}, "Todavía no hay meses de Chess bajados después de la auditoría.")); return card; }
+  let tP = A.cant, tC = A.cant;
+  const rows = ms.map(m => {
+    const M = ENVM.meses[m], ini = m === A.desde.slice(0, 7) ? A.desde : m + "-01", corte = M.corte, dIni = +ini.slice(8, 10);
+    const P = F.filter(x => esChep(x) && x.f >= ini && x.f.slice(0, 7) === m), sP = fn => P.filter(fn).reduce((s, x) => s + x.bu, 0);
+    const C = M.mov.filter(r => r[3] === 2777 && r[0] >= dIni), sC = re => C.filter(r => re.test(tipoBase(r[1]))).reduce((s, r) => s + r[4], 0);
+    const pRet = -sP(x => /RETIRO/i.test(x.mov)), pDev = sP(x => !/RETIRO/i.test(x.mov) && x.cen !== "FR"), pFR = sP(x => !/RETIRO/i.test(x.mov) && x.cen === "FR");
+    const cAj = sC(/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/), cNet = C.reduce((s, r) => s + r[4], 0) - cAj, cRep = sC(/^(CARGA|DESCARGA)$/);
+    const pbiCompleto = hastaP && hastaP >= corte;
+    tP += pRet - pDev - pFR; tC += cNet;
+    const st = M.fin["2777"][0];
+    return {m, ini, corte, pRet, pDev, pFR, tP, cNet, tC, cAj, cRep, st, pbiCompleto, aj: tP - st};
+  });
+  const stAud = chessStockAl(A.fecha), ult = [...rows].reverse().find(r => r.pbiCompleto);
+  card.append(el("div", {class: "tiles"},
+    tile(`Chess al ${fechaCorta(A.fecha)}`, stAud == null ? "–" : fInt(stAud), stAud == null ? "sin Kardex de ese mes" : `${stAud - A.cant >= 0 ? "+" : ""}${fInt(stAud - A.cant)} contra el conteo (${fInt(A.cant)}), ya con el ajuste que se haya cargado`, stAud != null && Math.abs(stAud - A.cant) > 30 ? "mm-amar" : "mm-verde"),
+    ult ? tile(`Teórico según Quilmes al ${fechaCorta(ult.corte)}`, fInt(ult.tP), `${fInt(A.cant)} de la auditoría + lo que entró − lo devuelto a planta − lo acreditado en supermercados`) : tile("Teórico según Quilmes", "–", "el PBI todavía no cubre un mes completo después de la auditoría"),
+    ult ? tile(`Ajuste sugerido en Chess`, (ult.aj >= 0 ? "SOBRANTE +" : "FALTANTE ") + fInt(Math.abs(ult.aj)), `teórico ${fInt(ult.tP)} − Chess ${fInt(ult.st)} al ${fechaCorta(ult.corte)}`, Math.abs(ult.aj) > 30 ? "mm-rojo" : "mm-verde") : tile("Ajuste sugerido", "–", "")));
+  const sg = v => v ? (v > 0 ? "+" : "") + fInt(v) : "";
+  card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Período"), el("th", {colspan: 4}, "Según Quilmes (PBI)"), el("th", {colspan: 3}, "Según Chess (sin ajustes)"), el("th", {colspan: 3}, "Stock de Chess y ajuste")),
+      el("tr", {}, ...[["Período", ""], ["Entran", "Retiros con producto"], ["A planta", "Vacías devueltas"], ["Súper (FR)", "Acreditadas por supermercados"], ["Teórico", "Auditoría + acumulado PBI"],
+        ["Neto mov.", "Todos los movimientos del Kardex menos FALTANTE/SOBRANTE"], ["Reparto", "DESCARGA − CARGA (incluido en neto)"], ["Teórico Chess", "Auditoría + acumulado Chess"],
+        ["Ajustes cargados", "FALTANTE / SOBRANTE del período"], ["Stock Chess", "Fin del período"], ["Ajuste sugerido", "Teórico PBI − stock Chess"]].map(([t, h], j) => el("th", {title: h, style: j ? "" : "text-align:left"}, t)))),
+    el("tbody", {}, ...rows.map(r => el("tr", {}, el("td", {style: "text-align:left"}, `${fechaCorta(r.ini)} al ${fechaCorta(r.corte)}`),
+      ...(r.pbiCompleto || r.pRet || r.pDev || r.pFR ? [el("td", {class: "num"}, fInt(r.pRet)), el("td", {class: "num"}, fInt(-r.pDev)), el("td", {class: "num"}, fInt(-r.pFR)), el("td", {class: "num"}, el("b", {}, fInt(r.tP)))]
+        : [el("td", {colspan: 4, class: "nota", style: "text-align:center"}, "el PBI todavía no llega a este período")]),
+      el("td", {class: "num"}, sg(r.cNet)), el("td", {class: "num"}, sg(r.cRep)), el("td", {class: "num"}, el("b", {}, fInt(r.tC))),
+      el("td", {class: "num", style: r.cAj ? "color:#d64545;font-weight:600" : ""}, sg(r.cAj)), el("td", {class: "num"}, el("b", {}, fInt(r.st))),
+      el("td", {class: "num", style: r.pbiCompleto ? (Math.abs(r.aj) > 30 ? "color:#d64545;font-weight:700" : "color:#2fae6b;font-weight:700") : ""}, r.pbiCompleto ? sg(r.aj) || "✓" : (r.pRet || r.pDev || r.pFR ? "PBI parcial" : "–"))))))));
+  card.append(el("div", {class: "nota"}, `Cómo se calcula: se parte de las ${fInt(A.cant)} paletas contadas el ${fechaCorta(A.fecha)} y se suman los movimientos desde el ${fechaCorta(A.desde)} (los del día del conteo no, porque no se sabe si fueron antes o después). Teórico según Quilmes = conteo + paletas que entraron con producto − vacías que acreditó planta − paletas que acreditó por supermercados. Ajuste sugerido = ese teórico − el stock de Chess: positivo es un SOBRANTE a cargar, negativo un FALTANTE. Ojo: el teórico de Quilmes no ve las paletas rotas (scrap), las perdidas ni las que quedan en clientes que no son supermercados; por eso conviene confirmarlo con un conteo antes de ajustar. El PBI llega hasta el ${hastaP ? fechaCorta(hastaP) : "–"}: para ajustar con fecha de hoy, subí el PBI más nuevo.`));
+  return card;
+}
 // comodatos de Chess: CHEP (2777) con concepto COMODATO en el Kardex + cliente/canal del reporte de comprobantes
 function comodatosChess() {
   const out = [];
@@ -2851,6 +2899,7 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
     tile(`Control al ${fechaCorta(D0.fecha)}`, fInt(alCorte), ctrl ? `✅ coincide con la deuda de cierre (${fInt(D0.saldo)})` : `⚠ la deuda de cierre cargada es ${fInt(D0.saldo)}: revisar`, ctrl ? "mm-verde" : "mm-amar"),
     tile(`Movimientos después del ${fechaCorta(D0.fecha)}`, (mvPost >= 0 ? "+" : "") + fInt(mvPost), Object.entries(cenPost).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${fInt(v)}`).join(" · ") || "sin movimientos todavía")));
   if (F.length) p.append(cardChessVsDS(F));
+  if (F.length) p.append(cardAjusteCHEP(F));
   // ---- cruce FR ↔ Chess
   const ms = [...new Set([...F.map(x => x.f.slice(0, 7)), ...envMeses()])].sort().filter(m => m >= "2025-01");
   if (!ST.dMes || !ms.includes(ST.dMes)) ST.dMes = ms.filter(m => envMeses().includes(m)).pop() || ms[ms.length - 1];
