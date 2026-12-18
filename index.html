@@ -2763,6 +2763,37 @@ async function guardarPBI(pv) {
   if (!(await guardarCfg("pbi_chep", meta, "Movimientos del PBI guardados."))) return false;
   PBI.meta = meta; PBI.filas = pv.filas; return true;
 }
+// Chess (Kardex de la paleta CHEP 2777) contra los movimientos del PBI "DS Paletas", flujo contra flujo, mes a mes
+function cardChessVsDS(F) {
+  const esChep = x => /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal);
+  const ms = [...new Set(F.filter(esChep).map(x => x.f.slice(0, 7)))].filter(m => ENVM.meses[m]).sort();
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Chess vs PBI DS Paletas · paleta CHEP", el("span", {class: "sub"}, " · flujo contra flujo, mes a mes")));
+  if (!ms.length) { card.append(el("div", {class: "nota"}, "No hay meses con datos de los dos lados (PBI cargado y Kardex de Chess bajado).")); return card; }
+  const rows = ms.map(m => {
+    const P = F.filter(x => esChep(x) && x.f.slice(0, 7) === m), sP = fn => P.filter(fn).reduce((s, x) => s + x.bu, 0);
+    const M = ENVM.meses[m], sC = re => M.mov.filter(r => r[3] === 2777 && re.test(tipoBase(r[1]))).reduce((s, r) => s + r[4], 0);
+    return {m, pRet: -sP(x => /RETIRO/i.test(x.mov)), cRem: sC(/^REMITO$/), pDev: sP(x => !/RETIRO/i.test(x.mov) && x.cen !== "FR"), cEnv: -sC(/^ENV\.VACIOS$/),
+      pFR: sP(x => !/RETIRO/i.test(x.mov) && x.cen === "FR"), cCom: -sC(/^(COMODATO|CTRACOMO)$/), cAj: sC(/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/), cRep: sC(/^(CARGA|DESCARGA)$/), fin: M.fin?.["2777"]?.[0]};
+  });
+  const tot = k => rows.reduce((s, r) => s + (r[k] || 0), 0), T = {m: "Total", ...Object.fromEntries(["pRet", "cRem", "pDev", "cEnv", "pFR", "cCom", "cAj", "cRep"].map(k => [k, tot(k)])), fin: null};
+  const dif = (a, b) => { const d = b - a; return el("td", {class: "num", style: Math.abs(d) > Math.max(30, Math.abs(a) * 0.05) ? "color:#d64545;font-weight:600" : "color:#2fae6b"}, d ? (d > 0 ? "+" : "") + fInt(d) : "✓"); };
+  const sg = v => v ? (v > 0 ? "+" : "") + fInt(v) : "";
+  const fila = (r, tot) => el("tr", {style: tot ? "font-weight:700;border-top:2px solid #c9ced6" : ""}, el("td", {style: "text-align:left"}, tot ? "Total" : mesTxtLargo(r.m)),
+    el("td", {class: "num"}, fInt(r.pRet)), el("td", {class: "num"}, fInt(r.cRem)), dif(r.pRet, r.cRem),
+    el("td", {class: "num"}, fInt(r.pDev)), el("td", {class: "num"}, fInt(r.cEnv)), dif(r.pDev, r.cEnv),
+    el("td", {class: "num"}, fInt(r.pFR)), el("td", {class: "num"}, fInt(r.cCom)), dif(r.pFR, r.cCom),
+    el("td", {class: "num", style: r.cAj ? "color:#d64545;font-weight:600" : ""}, sg(r.cAj)), el("td", {class: "num"}, sg(r.cRep)), el("td", {class: "num"}, r.fin == null ? "" : fInt(r.fin)));
+  const th = (t, tip, izq) => el("th", {title: tip || "", style: izq ? "text-align:left" : ""}, t);
+  card.append(el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"},
+    el("thead", {}, el("tr", {}, th("", "", true), el("th", {colspan: 3}, "Entran con producto"), el("th", {colspan: 3}, "Vacías devueltas a planta"), el("th", {colspan: 3}, "Dejadas en supermercados"), el("th", {colspan: 3}, "Solo Chess")),
+      el("tr", {}, th("Mes", "", true), th("PBI retiros", "Retiros de todos los centros (en positivo)"), th("Chess REMITO"), th("Dif.", "Chess − PBI"),
+        th("PBI ingresos", "Ingresos en planta (AND, MZA, ZTE, CHEP LP…) sin FR"), th("Chess ENV.VACIOS"), th("Dif.", "Chess − PBI"),
+        th("PBI ingresos FR", "Paletas que Quilmes acredita por los remitos de supermercados"), th("Chess comodatos", "COMODATO − contra-comodato"), th("Dif.", "Chess − PBI"),
+        th("Ajustes", "FALTANTE / SOBRANTE del Kardex (ej. auditoría)"), th("Reparto", "DESCARGA − CARGA"), th("Stock fin de mes"))),
+    el("tbody", {}, ...rows.map(r => fila(r)), fila(T, true)))));
+  card.append(el("div", {class: "nota"}, "Cómo leerla: si las entradas cierran (diferencia chica) pero en supermercados Chess tiene menos que el PBI, esas paletas salieron sin comodato en Chess y el stock de Chess queda inflado hasta que un conteo lo ajusta (columna Ajustes). En devoluciones, Chess de más = vacías que mandamos y Quilmes todavía no acreditó (tránsito de fin de mes, paletera o scrap). En rojo: diferencias de más de 30 paletas y del 5%."));
+  return card;
+}
 // comodatos de Chess: CHEP (2777) con concepto COMODATO en el Kardex + cliente/canal del reporte de comprobantes
 function comodatosChess() {
   const out = [];
@@ -2819,6 +2850,7 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
     tile(`Deuda al ${fechaCorta(hasta)}`, fInt(saldoTot), "suma de todos los movimientos del PBI (toda la historia)", saldoTot < 0 ? "mm-rojo" : "mm-verde"),
     tile(`Control al ${fechaCorta(D0.fecha)}`, fInt(alCorte), ctrl ? `✅ coincide con la deuda de cierre (${fInt(D0.saldo)})` : `⚠ la deuda de cierre cargada es ${fInt(D0.saldo)}: revisar`, ctrl ? "mm-verde" : "mm-amar"),
     tile(`Movimientos después del ${fechaCorta(D0.fecha)}`, (mvPost >= 0 ? "+" : "") + fInt(mvPost), Object.entries(cenPost).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${fInt(v)}`).join(" · ") || "sin movimientos todavía")));
+  if (F.length) p.append(cardChessVsDS(F));
   // ---- cruce FR ↔ Chess
   const ms = [...new Set([...F.map(x => x.f.slice(0, 7)), ...envMeses()])].sort().filter(m => m >= "2025-01");
   if (!ST.dMes || !ms.includes(ST.dMes)) ST.dMes = ms.filter(m => envMeses().includes(m)).pop() || ms[ms.length - 1];
