@@ -414,7 +414,7 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 const D = {};
 const ST = (() => { const def = {pag: "kpi", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia", mUni: "pe", mPre: "lista"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda, m34Ayuda: ST.m34Ayuda, m34u: ST.m34u, preset: ST.preset, abcMeses: ST.abcMeses, mMeses: ST.mMeses, envMeses: ST.envMeses, dMeses: ST.dMeses, m34Meses: ST.m34Meses, m34g: ST.m34g, m34gc: ST.m34gc, m34un: ST.m34un})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda, m34Ayuda: ST.m34Ayuda, m34u: ST.m34u, preset: ST.preset, abcMeses: ST.abcMeses, mMeses: ST.mMeses, envMeses: ST.envMeses, dMeses: ST.dMeses, m34Meses: ST.m34Meses, m34g: ST.m34g, m34gc: ST.m34gc, m34un: ST.m34un, tzMargen: ST.tzMargen})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -3184,7 +3184,7 @@ function armarTraza(meses, K, R, meta) {
   });
   const porPla = new Map(); for (const l of lin) { if (!porPla.has(l.pla)) porPla.set(l.pla, []); porPla.get(l.pla).push(l); }
   const conVto = new Set(mov.filter(x => x.vto).map(x => x.cod));        // artículos que llevan lote (los envases nunca traen vto)
-  Object.assign(TZ, {meses, mov, art, rem, car, lote, lin, pla, porPla, conVto, cal: null, fin: ult?.fin || {}, corte: ult?.corte || "", gen: meta?.actualizado || "", listo: true});
+  Object.assign(TZ, {meses, mov, art, rem, car, lote, lin, pla, porPla, conVto, cal: null, lotIdx: null, fin: ult?.fin || {}, corte: ult?.corte || "", gen: meta?.actualizado || "", listo: true});
 }
 function asegurarTraza() {
   if (TZ.listo || TZ.error) return true;
@@ -3231,10 +3231,13 @@ function vistaLote(T, abierto = true) {
     tile("Volvió (descargas)", nfB.format(T.tDev), "rechazos o devoluciones del reparto"),
     tile("Otros movimientos", nfB.format(T.tOtros), [...new Set(T.otros.map(x => x.t))].join(", ") || "—"),
     tile("Stock hoy en este lote", nfB.format(T.stock), TZ.corte ? "al " + fechaCorta(TZ.corte) : "", T.stock < 0 ? "alerta" : "")));
+  det.append(seccionVentana(T));
   if (T.salidas.length) {
-    det.append(el("div", {style: "display:flex;justify-content:space-between;align-items:center;margin:6px 0"}, el("b", {}, "Cargas y clientes"),
-      el("button", {class: "btn", onclick: () => csvDescarga(`recall_${T.cod}_${T.vto}.csv`, CAB_RECALL, filasRecall(T))}, "Descargar lista para recall (CSV)")));
-    det.append(tablaSimple(["Carga", "Fecha", "Bultos del lote", "Cliente", "Comprobante", "Bultos", "Estado"],
+    const sub = el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;color:#5b6472"}, `Según Chess (lote teórico asignado por el sistema): ${T.salidas.length} cargas · no usar solo para un recall`));
+    det.append(sub);
+    sub.append(el("div", {style: "display:flex;justify-content:flex-end;margin:6px 0"},
+      el("button", {class: "btn", onclick: () => csvDescarga(`recall_chess_${T.cod}_${T.vto}.csv`, CAB_RECALL, filasRecall(T))}, "Descargar según Chess (CSV)")));
+    sub.append(tablaSimple(["Carga", "Fecha", "Bultos del lote", "Cliente", "Comprobante", "Bultos", "Estado"],
       T.salidas.flatMap(s => { const ls = s.lineas.length ? s.lineas : [null];
         return ls.map((l, i) => [i ? "" : `CAR ${s.nro}` + (s.exacto ? "" : ` (comparte con otros vto: ${Math.round(s.prop * 100)}%)`), i ? "" : fYmd(s.f), i ? "" : nfB.format(s.b),
           l ? l.cli : el("span", {class: "nota"}, "sin datos de reparto"), l ? l.cb : "", l ? nfB.format(l.bLote) : "", l ? l.est + (l.mot ? " · " + l.mot : "") : ""]); }), 420));
@@ -3245,8 +3248,8 @@ function vistaLote(T, abierto = true) {
 function ayudaTraza() {
   const it = [["Qué es", "DPO Almacén 3.2: el camino de cada producto desde que entra con el remito de Quilmes hasta el cliente. El lote es la fecha de vencimiento (panel Lotes - Frescura de Chess)."],
     ["De dónde sale", "Kardex de Casa central con detalle de frescura (cada REMITO, CARGA y DESCARGA con su vto) y el reporte de repartos detallado (planilla = número de carga → cliente y comprobante). Bajada de la noche, solo lectura."],
-    ["Exacto o proporcional", "Si una carga llevó un artículo de un solo vto, los clientes de ese artículo en esa carga son exactos. Si llevó el mismo artículo de dos vtos, se reparte en proporción y se marca."],
-    ["Recall / simulacro", "Pestaña “Por remito” o “Por artículo y lote”: elegís el lote y bajás la lista de clientes (CSV) para la planilla de recall, con chofer, patente, comprobante y estado de la entrega."],
+    ["Lotes activos", "El vto que figura en la factura lo asigna Chess solo y puede no ser el real (ver el recuadro amarillo). Por eso cada entrega muestra los lotes que estaban activos en el depósito el día de la carga. Si había uno solo, es seguro."],
+    ["Recall / simulacro", "Pestaña “Por remito” o “Por artículo y lote”: elegís el lote y bajás la lista de clientes posibles (CSV), con chofer, patente, comprobante, certeza y estado de la entrega. La lista “según Chess” queda abajo, plegada, solo como referencia."],
     ["Lotes a corregir", "Lotes con saldo negativo o bultos sin vto: pasa cuando en Chess se carga o mueve sin elegir el lote correcto. Para el R3.2.1 conviene corregirlos."]];
   const d = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
   if (ST.tzAyuda) d.open = true; d.addEventListener("toggle", () => { ST.tzAyuda = d.open; });
@@ -3294,11 +3297,126 @@ function tarjetaCalidadTraza() {
     ["Cargas sin vto", "carga × artículo sin lote: no se puede seguir", m => cal[m].sv, semInv],
     ["Cargas con planilla de reparto", "cargas del Kardex que tienen el detalle de clientes", m => cal[m].pla, sem, m => cal[m].plaN]];
   return el("div", {class: "card"}, el("b", {}, "Indicador de calidad del dato (R3.2.1)"),
-    el("div", {class: "nota", style: "margin:2px 0 8px"}, "Solo artículos que llevan lote: los envases (cajones, botellas, paletas CHEP, chapadur) nunca traen vto en Chess y no cuentan. Verde ≥ 98% · amarillo 90–98% · rojo < 90%."),
+    el("div", {class: "nota", style: "margin:2px 0 8px"}, "Solo artículos que llevan lote: los envases (cajones, botellas, paletas CHEP, chapadur) nunca traen vto en Chess y no cuentan. Verde ≥ 98% · amarillo 90–98% · rojo < 90%. Ojo: mide que el vto esté cargado, no que sea el que salió del piso."),
     el("div", {class: "tw"}, el("table", {class: "tt"},
       el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Indicador"), ...ms.map(m => el("th", {}, mesTxt(m))))),
       el("tbody", {}, ...filas.map(([t, d, f, s, tip]) => el("tr", {}, el("td", {style: "text-align:left", title: d}, t, el("div", {class: "nota"}, d)),
         ...ms.map(m => { const v = f(m); return el("td", {class: "num", style: s(v), title: tip ? tip(m) : ""}, pc(v)); })))))));
+}
+
+// ---------- lotes posibles (ventana de lote) ----------
+// Chess le asigna a cada carga el vto más viejo que tiene en SUS saldos (FEFO automático del sistema), no el pallet que sale del piso.
+// Por eso, en vez de afirmar "a este cliente le llegó tal vto", mostramos los lotes que estaban ACTIVOS en el depósito el día de la carga:
+// un lote está activo desde su remito de ingreso hasta la última carga que Chess le asignó + un margen de días (o hasta hoy si
+// todavía tiene stock en Chess). Un lote ya vencido el día de la carga no cuenta como posible.
+const TZ_MARGENES = [0, 7, 15, 30, 60];
+const tzMargen = () => TZ_MARGENES.includes(ST.tzMargen) ? ST.tzMargen : 15;
+const sumarDiasYmd = (ymd, n) => { const s = String(ymd), d = new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8) + n); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+function prepLotes() {
+  if (TZ.lotIdx) return;
+  const L = new Map(), C = new Map(); let maxF = 0;
+  for (const x of TZ.mov) {
+    if (x.f > maxF) maxF = x.f;
+    if (x.t === "CARGA") { let m = C.get(x.cod); if (!m) C.set(x.cod, m = new Map()); if (!m.has(x.nro) || m.get(x.nro) > x.f) m.set(x.nro, x.f); }
+    if (!x.vto) continue;
+    let m = L.get(x.cod); if (!m) L.set(x.cod, m = new Map());
+    let o = m.get(x.vto); if (!o) m.set(x.vto, o = {rem: null, car: null});
+    if (x.t === "REMITO" && (o.rem == null || x.f < o.rem)) o.rem = x.f;
+    if (x.t === "CARGA" && (o.car == null || x.f > o.car)) o.car = x.f;
+  }
+  TZ.lotIdx = L; TZ.carArt = C; TZ.vent = new Map();
+  TZ.f0 = +(TZ.meses[0].replace("-", "") + "01"); TZ.fc = +String(TZ.corte || "").replace(/\D/g, "").slice(0, 8) || maxF;
+}
+function ventanasArt(cod) {
+  prepLotes(); const mg = tzMargen(), k = cod + "|" + mg; if (TZ.vent.has(k)) return TZ.vent.get(k);
+  const m = TZ.lotIdx.get(cod) || new Map(), out = [];
+  const vtos = new Set([...m.keys(), ...Object.keys(TZ.fin[cod] || {}).map(Number).filter(v => v > 0)]);
+  for (const v of vtos) {
+    const o = m.get(v) || {rem: null, car: null}, stock = TZ.fin[cod]?.[v]?.[0] ?? 0;
+    const desde = o.rem ?? TZ.f0;          // sin remito en el período: entró antes del primer mes bajado
+    let hasta, abierto = false;
+    if (stock > 0) { hasta = TZ.fc; abierto = true; }
+    else if (o.car != null) hasta = Math.min(sumarDiasYmd(o.car, mg), TZ.fc);
+    else if (o.rem != null) hasta = Math.min(sumarDiasYmd(o.rem, mg), TZ.fc);
+    else continue;                          // lote viejo sin movimientos ni stock
+    if (hasta < desde) continue;
+    out.push({vto: v, desde, hasta, abierto, remEnPer: o.rem != null, ultCar: o.car, stock});
+  }
+  out.sort((a, b) => a.vto - b.vto); TZ.vent.set(k, out); return out;
+}
+const lotesPosibles = (cod, f) => ventanasArt(cod).filter(w => w.desde <= f && f <= w.hasta && w.vto >= f);
+const vtosChess = (nro, cod) => [...new Set((TZ.car.get(nro) || []).filter(x => x.cod === cod).map(x => x.vto))];
+const fechaCarga = nro => { const ks = TZ.car.get(nro); return ks && ks.length ? Math.min(...ks.map(x => x.f)) : null; };
+const certeza = n => n === 1 ? "Seguro (único lote activo)" : n ? `Posible (1 de ${n} lotes activos)` : "Sin lote activo con fecha";
+function txtPosibles(cod, pos, marca) {
+  return el("span", {}, `${pos.length}: `, ...pos.flatMap((w, i) => [i ? " · " : "", tzLink(fVto(w.vto), () => { ST.tzModo = "lote"; ST.tzCod = cod; ST.tzVto = w.vto; ST.tzQ = String(cod); }),
+    w.vto === marca ? el("b", {}, " ◄") : ""]));
+}
+function recallVentana(cod, vto) {
+  const w = ventanasArt(cod).find(x => x.vto === vto); if (!w) return {w: null, filas: []};
+  const filas = [];
+  for (const [nro, f] of TZ.carArt.get(cod) || []) {
+    if (f < w.desde || f > w.hasta || vto < f) continue;
+    const pos = lotesPosibles(cod, f), chess = vtosChess(nro, cod), ls = (TZ.porPla.get(nro) || []).filter(l => l.cod === cod);
+    for (const l of ls.length ? ls : [null]) filas.push({nro, f, l, pos, chess});
+  }
+  filas.sort((a, b) => a.f - b.f || a.nro - b.nro); return {w, filas};
+}
+const CAB_VENT = ["Lote buscado (vto)", "Código", "Artículo", "Carga/planilla", "Fecha carga", "Transporte", "Chofer", "Patente", "Cliente", "Comprobante", "Fecha entrega", "Bultos del artículo", "Lotes activos ese día", "Cuáles", "Lote según Chess (teórico)", "Certeza", "Estado", "Motivo rechazo"];
+function filasVentanaCSV(cod, vto) {
+  return recallVentana(cod, vto).filas.filter(r => r.l).map(r => { const p = TZ.pla[r.nro] || [], l = r.l;
+    return [fVto(vto), cod, TZ.art[cod] || "", r.nro, fYmd(r.f), p[1] || "", p[2] || "", p[3] || "", l.cli, l.cb, fYmd(l.f), nfB.format(l.b), r.pos.length, r.pos.map(w => fVto(w.vto)).join(" / "), r.chess.map(fVto).join(" / "), certeza(r.pos.length), l.est, l.mot]; });
+}
+function seccionVentana(T) {
+  const {w, filas} = recallVentana(T.cod, T.vto), box = el("div", {style: "margin:10px 0"});
+  if (!w) { box.append(el("div", {class: "aviso-box amar"}, "Este lote no tiene una ventana con fechas (sin remito ni cargas en el período y sin stock): no se puede armar la lista de posibles.")); return box; }
+  const con = filas.filter(r => r.l), cli = new Set(con.map(r => r.l.cli)), seg1 = new Set(con.filter(r => r.pos.length === 1).map(r => r.l.cli)), cargas = new Set(filas.map(r => r.nro));
+  box.append(el("div", {class: "aviso-box", style: "margin:6px 0"}, el("b", {}, `Ventana del lote: del ${fYmd(w.desde)} al ${fYmd(w.hasta)}`),
+    ` · desde: ${w.remEnPer ? "remito de ingreso" : "inicio de los datos (entró antes)"} · hasta: ${w.abierto ? "hoy (todavía tiene stock en Chess)" : `última carga según Chess (${fYmd(w.ultCar || w.desde)}) + ${tzMargen()} días de margen`}`));
+  box.append(el("div", {class: "tiles"},
+    tile("Clientes posibles", nf0.format(cli.size), "recibieron este artículo mientras el lote estaba activo", "mm-amar"),
+    tile("De esos, seguros", nf0.format(seg1.size), "en su carga había un solo lote activo", "mm-verde"),
+    tile("Cargas en la ventana", nf0.format(cargas.size), `${nfB.format(con.reduce((a, r) => a + r.l.b, 0))} bultos del artículo entregados`)));
+  box.append(el("div", {style: "display:flex;justify-content:space-between;align-items:center;margin:6px 0"}, el("b", {}, "Clientes posibles (lista recomendada para recall)"),
+    el("button", {class: "btn prim", onclick: () => csvDescarga(`recall_ventana_${T.cod}_${T.vto}.csv`, CAB_VENT, filasVentanaCSV(T.cod, T.vto))}, "Descargar lista de posibles (CSV)")));
+  box.append(tablaSimple(["Carga", "Fecha carga", "Cliente", "Comprobante", "Bultos", "Estado", "Lotes activos ese día (◄ = el buscado)", "Según Chess", "Certeza"],
+    filas.slice(0, 800).map(r => [tzLink(`CAR ${r.nro}`, () => { ST.tzModo = "car"; ST.tzCar = r.nro; }), fYmd(r.f), r.l ? r.l.cli : el("span", {class: "nota"}, "sin datos de reparto"), r.l?.cb || "", r.l ? nfB.format(r.l.b) : "",
+      r.l ? r.l.est + (r.l.mot ? " · " + r.l.mot : "") : "", txtPosibles(T.cod, r.pos, T.vto), r.chess.map(fVto).join(" · "),
+      el("span", {style: r.pos.length === 1 ? "color:#1d6b40;font-weight:600" : "color:#7a5a00"}, certeza(r.pos.length))]), 460));
+  if (filas.length > 800) box.append(el("div", {class: "nota"}, `Se muestran 800 de ${nf0.format(filas.length)} líneas: el CSV trae todas.`));
+  return box;
+}
+const TZ_EXPLICA = `Chess no registra qué pallet (qué vencimiento) sale físicamente en cada carga. Al armar la carga, el sistema le asigna solo el lote más viejo que tiene en stock según sus propios saldos: lo comprobamos con los datos de oct–dic 2026, donde alrededor del 95% de las líneas de carga toma exactamente el vto más viejo con stock en Chess. En el piso, en cambio, se pickea el pallet que está a mano en la cancha, y los saldos por lote de Chess no siempre coinciden con lo físico (hay lotes en negativo). Resultado: el vto que queda en la factura puede no ser el que recibió el cliente.
+
+Por eso no mostramos "al cliente X le llegó el vto Y": sería afirmar algo que hoy no podemos demostrar.
+
+Qué hacemos con lo que tenemos hoy: para cada carga mostramos los LOTES ACTIVOS en el depósito ese día. Un lote está activo desde que entró con su remito de Quilmes hasta la última carga que Chess le asignó, más un margen de días (por el desfase entre el sistema y lo que sale del piso). Si el lote todavía tiene stock en Chess, sigue activo hasta hoy. Un lote ya vencido el día de la carga no se cuenta.
+
+Para un recall de un lote tomamos todos los clientes que recibieron ese artículo mientras el lote estuvo activo. La lista es más larga que la "exacta", pero no deja afuera a nadie que pueda haberlo recibido, que es lo que importa en un recall. Si en esa carga había un solo lote activo, el cliente queda marcado como seguro.
+
+Por qué es la mejor opción con lo que hay: el límite de abajo (fecha del remito de ingreso) es un dato duro, porque nadie pudo recibir un lote antes de que entrara al depósito. El límite de arriba sale del sistema más un margen conservador. Y no depende de que el lote de la factura sea el correcto.
+
+Qué cambia con LoToWarehouse: cuando registre qué lote sale de cada posición en cada carga, vamos a poder pasar de "lotes posibles" a "lote exacto" por cliente. Esta ventana queda como respaldo.`;
+let TZ_EXPL_EDIT = false;
+function tarjetaExplicaTraza() {
+  const n = (D.notas || {}).tz_explica, txt = n?.txt || TZ_EXPLICA, adm = D.esAdmin;
+  const d = el("details", {class: "card", style: "border-left:4px solid #d9a300;background:#fffbea"}, el("summary", {style: "cursor:pointer;font-weight:700"}, "⚠ Por qué mostramos lotes posibles y no el lote exacto de cada cliente"));
+  d.open = ST.tzExpl !== false; d.addEventListener("toggle", () => { ST.tzExpl = d.open; });
+  if (TZ_EXPL_EDIT && adm) {
+    const ta = el("textarea", {class: "inp", rows: "16", style: "width:100%;margin:8px 0;font:inherit;line-height:1.45"}); ta.value = txt;
+    const guardar = async datos => { const nuevas = {...(D.notas || {})}; if (datos) nuevas.tz_explica = datos; else delete nuevas.tz_explica;
+      if (await guardarCfg("notas", {n: nuevas}, datos ? "Texto guardado: ya lo ven todos." : "Volvió el texto original.")) { D.notas = nuevas; TZ_EXPL_EDIT = false; refrescar(); } };
+    d.append(ta, el("div", {style: "display:flex;gap:6px"},
+      el("button", {class: "btn prim", onclick: () => { const v = ta.value.trim(); if (!v) return mostrarAviso("El texto no puede quedar vacío (o tocá Volver al original).", "warn"); guardar({txt: v, por: FB?.a?.currentUser?.email || "", fecha: new Date().toISOString()}); }}, "Guardar"),
+      n ? el("button", {class: "btn", onclick: () => guardar(null)}, "Volver al texto original") : "",
+      el("button", {class: "btn", onclick: () => { TZ_EXPL_EDIT = false; refrescar(); }}, "Cancelar")));
+    return d;
+  }
+  d.append(el("div", {style: "white-space:pre-wrap;line-height:1.5;margin:8px 0;color:#1f2328"}, txt));
+  d.append(el("div", {style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"},
+    el("span", {class: "mini"}, n ? `Editado por ${(n.por || "").split("@")[0]} · ${n.fecha ? fechaCorta(n.fecha.slice(0, 10)) : ""}` : "Texto original del tablero"),
+    adm ? el("button", {class: "btn", onclick: () => { TZ_EXPL_EDIT = true; d.open = true; refrescar(); }}, "✎ Editar texto") : ""));
+  return d;
 }
 const tzLink = (txt, fn) => el("a", {href: "#", onclick: e => { e.preventDefault(); fn(); guardarEstado(); refrescar(); }}, txt);
 PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
@@ -3308,7 +3426,12 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   if (TZ.error) { p.append(el("div", {class: "card"}, TZ.error)); return p; }
   if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Todavía no hay datos de trazabilidad: se bajan con la corrida de la noche (o la opción “Depósito: trazabilidad” de la bajada).")); return p; }
   p.append(el("div", {class: "nota", style: "margin:4px 0 10px"}, `Datos de ${rangoTxt(TZ.meses)} · Kardex al ${fechaCorta(TZ.corte)} · ${nf0.format(TZ.rem.size)} remitos de ingreso · ${nf0.format(TZ.car.size)} cargas · ${nf0.format(TZ.porPla.size)} planillas de reparto · actualizado ${fLocal(TZ.gen)}`));
+  p.append(tarjetaExplicaTraza());
   p.append(tarjetaCalidadTraza());
+  const selM = el("select", {class: "inp", style: "min-width:0;width:auto"}, ...TZ_MARGENES.map(m => el("option", {value: m}, m ? `${m} días` : "sin margen")));
+  selM.value = tzMargen(); selM.addEventListener("change", () => { ST.tzMargen = +selM.value; guardarEstado(); refrescar(); });
+  p.append(el("div", {class: "ctrl", style: "margin:0 0 10px"}, el("b", {class: "lb"}, "Margen después de la última carga según Chess"), selM,
+    el("span", {class: "nota", style: "margin:0"}, "Cuántos días más se considera que un lote pudo seguir saliendo del piso. Más margen = lista más larga y más segura.")));
   const modo = ST.tzModo || "cli";
   p.append(el("div", {style: "margin-bottom:12px"}, seg([["cli", "Por cliente"], ["lote", "Por artículo y lote"], ["rem", "Por remito (recall)"], ["car", "Por carga"], ["neg", "Lotes a corregir"]], modo, k => { ST.tzModo = k; })));
   const q = norm(ST.tzQ || "");
@@ -3318,13 +3441,14 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
     const ls = TZ.lin.filter(l => norm(l.cli).includes(q) || norm(l.cb).includes(q)).sort((a, b) => b.f - a.f || a.cb.localeCompare(b.cb));
     if (!ls.length) { p.append(el("div", {class: "card"}, "No encontré entregas con ese texto.")); return p; }
     const filas = ls.slice(0, 600).map(l => {
-      const ks = (TZ.car.get(l.pla) || []).filter(x => x.cod === l.cod), vtos = [...new Set(ks.map(x => x.vto))];
+      const ks = (TZ.car.get(l.pla) || []).filter(x => x.cod === l.cod), vtos = [...new Set(ks.map(x => x.vto))], fc = fechaCarga(l.pla) || l.f, pos = TZ.conVto.has(l.cod) ? lotesPosibles(l.cod, fc) : [];
       const rems = [...new Set(vtos.flatMap(v => (TZ.lote.get(l.cod + "|" + v) || []).filter(x => x.t === "REMITO").map(x => `${x.ser ? x.ser + "-" : ""}${x.nro} (${fYmd(x.f)})`)))];
       return [fYmd(l.f), l.cli, l.cb, tzLink(`CAR ${l.pla}`, () => { ST.tzModo = "car"; ST.tzCar = l.pla; }), tzArt(l.cod), nfB.format(l.b), l.est + (l.mot ? " · " + l.mot : ""),
-        el("span", {}, ...vtos.flatMap((v, i) => [i ? " · " : "", tzLink(fVto(v), () => { ST.tzModo = "lote"; ST.tzCod = l.cod; ST.tzVto = v; ST.tzQ = String(l.cod); })])) , rems.join(" · ") || el("span", {class: "nota"}, "remito anterior al período")];
+        TZ.conVto.has(l.cod) ? el("span", {}, txtPosibles(l.cod, pos), el("div", {class: "mini"}, certeza(pos.length))) : el("span", {class: "nota"}, "no lleva lote"),
+        el("span", {style: "color:#8a919c"}, ...vtos.flatMap((v, i) => [i ? " · " : "", tzLink(fVto(v), () => { ST.tzModo = "lote"; ST.tzCod = l.cod; ST.tzVto = v; ST.tzQ = String(l.cod); })])) , rems.join(" · ") || el("span", {class: "nota"}, "remito anterior al período")];
     });
     p.append(el("div", {class: "card"}, el("b", {}, `${nf0.format(ls.length)} líneas entregadas`, ls.length > 600 ? " (se muestran 600)" : ""),
-      tablaSimple(["Entrega", "Cliente", "Comprobante", "Carga", "Artículo", "Bultos", "Estado", "Lote (vto)", "Remito de ingreso"], filas, 560)));
+      tablaSimple(["Entrega", "Cliente", "Comprobante", "Carga", "Artículo", "Bultos", "Estado", "Lotes activos el día de la carga", "Según Chess (teórico)", "Remito (según Chess)"], filas, 560)));
     return p;
   }
   if (modo === "lote") {
@@ -3348,8 +3472,8 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
     const Ts = lotes.map(x => trazaLote(x.cod, x.vto));
     p.append(el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between;align-items:center"},
       el("b", {}, `REM ${ST.tzRem} · ${fYmd(xs[0]?.f)} · ${lotes.length} lotes · ${nfB.format(xs.reduce((a, x) => a + x.b, 0))} bultos`),
-      el("span", {}, tzLink("← todos los remitos", () => { ST.tzRem = null; ST.tzQ = ""; }), " ", el("button", {class: "btn", onclick: () => csvDescarga(`recall_REM_${ST.tzRem}.csv`, CAB_RECALL, Ts.flatMap(filasRecall))}, "Descargar lista para recall (CSV)"))),
-      el("div", {class: "nota"}, "El recall va por lote: se siguen todos los bultos de ese artículo y vto, también los que entraron con otros remitos.")));
+      el("span", {}, tzLink("← todos los remitos", () => { ST.tzRem = null; ST.tzQ = ""; }), " ", el("button", {class: "btn prim", onclick: () => csvDescarga(`recall_ventana_REM_${ST.tzRem}.csv`, CAB_VENT, Ts.flatMap(T => filasVentanaCSV(T.cod, T.vto)))}, "Descargar lista de posibles (CSV)"))),
+      el("div", {class: "nota"}, "El recall va por lote: para cada lote del remito se listan todos los clientes que recibieron ese artículo mientras el lote estuvo activo en el depósito (ver explicación arriba).")));
     Ts.forEach((T, i) => p.append(vistaLote(T, i === 0)));
     return p;
   }
@@ -3359,8 +3483,9 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
     const ks = TZ.car.get(nro) || [], ls = TZ.porPla.get(nro) || [], pl = TZ.pla[nro] || [];
     if (!ks.length && !ls.length) { p.append(el("div", {class: "card"}, "No encontré esa carga.")); return p; }
     p.append(el("div", {class: "card"}, el("b", {}, `CAR ${nro} · ${fYmd(pl[0] || ks[0]?.f)} · ${pl[1] || ""} · ${pl[2] || ""} · ${pl[3] || ""}`),
-      el("div", {class: "nota"}, "Qué lotes subieron al camión (Kardex):"),
-      tablaSimple(["Artículo", "Lote (vto)", "Bultos"], ks.map(x => [tzArt(x.cod), tzLink(fVto(x.vto), () => { ST.tzModo = "lote"; ST.tzCod = x.cod; ST.tzVto = x.vto; ST.tzQ = String(x.cod); }), nfB.format(-x.b)]), 300),
+      el("div", {class: "nota"}, "Qué subió al camión: lote que asignó Chess (teórico) y lotes que estaban activos en el depósito ese día:"),
+      tablaSimple(["Artículo", "Según Chess (teórico)", "Bultos", "Lotes activos ese día"], ks.map(x => [tzArt(x.cod), x.vto ? fVto(x.vto) : "sin vto", nfB.format(-x.b),
+        TZ.conVto.has(x.cod) ? (() => { const pos = lotesPosibles(x.cod, x.f); return el("span", {}, txtPosibles(x.cod, pos, x.vto), el("div", {class: "mini"}, certeza(pos.length))); })() : el("span", {class: "nota"}, "no lleva lote")]), 300),
       el("div", {class: "nota", style: "margin-top:8px"}, "A quién se entregó (reparto):"),
       tablaSimple(["Cliente", "Comprobante", "Artículo", "Bultos", "Estado"], ls.map(l => [l.cli, l.cb, tzArt(l.cod), nfB.format(l.b), l.est + (l.mot ? " · " + l.mot : "")]), 420)));
     return p;
