@@ -3353,7 +3353,8 @@ async function cargarDesdeFirebase() {
   const {fs, db} = FB;
   const meta = (await fs.getDoc(fs.doc(db, COL_DATOS, "meta"))).data();
   if (!meta) throw new Error("Todavía no hay datos de ventas subidos.");
-  const mesCorte = String(meta.corte || new Date().toISOString()).slice(0, 7), desde = sumarMes(mesCorte, -(MESES_HIST - 1));
+  // desde enero del año pasado (y al menos MESES_HIST meses): el 3.4 compara cada mes contra el mismo mes del año anterior
+  const mesCorte = String(meta.corte || new Date().toISOString()).slice(0, 7), desde = [sumarMes(mesCorte, -(MESES_HIST - 1)), `${+mesCorte.slice(0, 4) - 1}-01`].sort()[0];
   const nombres = Object.keys(meta.docs).filter(n => n === "base" || (n.startsWith("mes_") && n.slice(4) >= desde));
   const docs = {}; let i = 0;
   await Promise.all(nombres.map(async nombre => {
