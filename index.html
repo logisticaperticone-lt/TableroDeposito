@@ -1738,11 +1738,13 @@ const MM_UNI = {hl: "HL", bu: "Bultos", pe: "$"};
 // códigos de motivo del DPO 3.4 (R3.4.1: rotura en stock y picking, diferencias de inventario, obsolescencia, robo, frescura y otros;
 // más las aperturas "rotura por autoelevador" y "rotura por ayudante"). Los mismos para el derrame y para los envíos al PRI.
 const MOTIVOS = {pick: "Rotura en picking (ayudante)", auto: "Rotura por autoelevador", stock: "Rotura en stock / almacenamiento", inter: "Rotura interplanta / llega dañado",
-  carga: "Rotura en carga o reparto", venc: "Obsolescencia / vencido", fefo: "Frescura / quiebre de FEFO", fab: "Defecto de fábrica / calidad", robo: "Robo / faltante", otro: "Otros"};
+  carga: "Rotura en carga o reparto", venc: "Obsolescencia / vencido", fefo: "Frescura / quiebre de FEFO", fab: "Defecto de fábrica / calidad", robo: "Robo / faltante", otro: "Otros", na: "No aplica (no es pérdida)"};
 const MOT_DESC = {pick: "Se rompió armando pedidos en la cancha de picking (ayudante / armador)", auto: "Se rompió moviéndolo con el autoelevador (operador de clark)",
   stock: "Se rompió estando almacenado: caída de pallet, estiba, aplastamiento", inter: "Llegó roto en el camión de planta / otro centro (embalaje, paletizado)",
   carga: "Se rompió cargando el camión o en el reparto", venc: "Venció o quedó obsoleto en el depósito", fefo: "Se pasó de frescura por no respetar FEFO (salió primero uno más nuevo)",
-  fab: "Defecto de fábrica: envase, tapa, etiqueta, calidad del producto", robo: "Robo o faltante sin explicación", otro: "Cualquier otro motivo (aclaralo en el comentario)"};
+  fab: "Defecto de fábrica: envase, tapa, etiqueta, calidad del producto", robo: "Robo o faltante sin explicación", otro: "Cualquier otro motivo (aclaralo en el comentario)",
+  na: "No es una pérdida (error de depósito, se recuperó, movimiento interno): queda clasificado pero NO suma en el 3.4"};
+const MOT_NA = "na", COL_NA = "#6b7fa0", BG_NA = "#eaf0f8";        // "No aplica": color propio en tablas y barras
 const motK = k => k === "alm" ? "auto" : k || "";       // "alm" era el código viejo de autoelevador en el derrame
 const CAT = {
   derrame: {t: "Derrame", g: "perdido", col: "#d64545", d: "Lo que entró al depósito Derrame (desde casa central, PRI o bloqueado)."},
@@ -1968,11 +1970,11 @@ function tablaDPO() {
   const ms = mmMeses().slice(-6), F = Object.fromEntries(ms.map(m => [m, expandirMot(clasificarMes(MM.meses[m]))]));
   const S = (m, fn) => F[m].filter(fn).reduce((s, f) => s + f.hl, 0);
   const filas = [
-    ["#8", "HL Rotura Total del Almacén", "Lo que entró al P.R.I desde casa central (envíos REC.DEPOS)", m => S(m, f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo))],
+    ["#8", "HL Rotura Total del Almacén", "Lo que entró al P.R.I desde casa central (envíos REC.DEPOS)", m => S(m, f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo) && f.mot !== MOT_NA)],
     ["", "· de eso, rotura de picking (ayudante)", "Envíos al PRI con motivo picking (Movimientos y motivos)", m => S(m, f => keyMot(f) === "motPri" && f.mot === "pick")],
     ["", "· de eso, rotura por autoelevador", "Envíos al PRI con motivo autoelevador", m => S(m, f => keyMot(f) === "motPri" && f.mot === "auto")],
     ["", "· de eso, interplanta / llega dañado", "Envíos al PRI con motivo interplanta", m => S(m, f => keyMot(f) === "motPri" && f.mot === "inter")],
-    ["", "· de eso, otros motivos", "Envíos al PRI con otro motivo cargado", m => S(m, f => keyMot(f) === "motPri" && MOTIVOS[f.mot] && !["pick", "auto", "inter"].includes(f.mot))],
+    ["", "· de eso, otros motivos", "Envíos al PRI con otro motivo cargado", m => S(m, f => keyMot(f) === "motPri" && MOTIVOS[f.mot] && !["pick", "auto", "inter", MOT_NA].includes(f.mot))],
     ["", "· de eso, sin clasificar", "Falta clasificarlos en Movimientos y motivos", m => S(m, f => keyMot(f) === "motPri" && !MOTIVOS[f.mot])],
     ["", "Descargas de camión al PRI (DES)", "Lo que vuelve roto/faltante de la calle", m => S(m, f => f.cat === "ingpri" && /^DESCARGA/.test(f.tipo))],
     ["#45", "HL Perdidos debido a obsolescencia", "Lo que entró al Derrame", m => S(m, f => f.cat === "derrame")],
@@ -2035,7 +2037,7 @@ function paretoMermas(fs, sel) {
 const ROTURA34 = ["pick", "auto", "stock", "inter", "carga"];
 const INICIO_34 = "2026-12";     // desde acá se cargan motivos y planes (seguimiento fino); lo anterior es historial para comparar (LY)
 const COD34 = [
-  ...Object.entries(MOTIVOS).map(([k, t]) => ({k, t, g: ROTURA34.includes(k) ? "rotura" : "perdida", d: MOT_DESC[k] + " · envíos al PRI, a bloqueado y derrames con este motivo"})),
+  ...Object.entries(MOTIVOS).filter(([k]) => k !== MOT_NA).map(([k, t]) => ({k, t, g: ROTURA34.includes(k) ? "rotura" : "perdida", d: MOT_DESC[k] + " · envíos al PRI, a bloqueado y derrames con este motivo"})),
   {k: "ensx", t: "Rotura en almacén sin motivo", g: "rotura", d: "Envíos al PRI que todavía no tienen motivo: clasificalos en Movimientos y motivos"},
   {k: "blox", t: "Producto bloqueado sin motivo", g: "rotura", d: "Envíos a Producto bloqueado que todavía no tienen motivo: clasificalos en Movimientos y motivos"},
   {k: "obsx", t: "Derrame sin motivo", g: "perdida", d: "Lo que entró al Derrame desde casa central y todavía no tiene motivo"},
@@ -2047,6 +2049,7 @@ const COD34 = [
 // código del 3.4 de una fila ya partida por motivo (expandirMot). Cada pérdida se cuenta una sola vez:
 // lo que pasa del PRI/bloqueado al Derrame, o se consume desde ahí, ya se contó cuando entró al PRI.
 function codigo34(f) {
+  if (f.mot === MOT_NA && keyMot(f)) return null;       // "No aplica": clasificado pero no es pérdida
   if (f.cat === "ingpri") return /^DESCARGA/.test(f.tipo) ? "des" : MOTIVOS[f.mot] ? f.mot : "ensx";
   if (f.cat === "ingblo") return MOTIVOS[f.mot] ? f.mot : "blox";       // lo que entra a bloqueado es la misma pérdida que el PRI (si vuelve, resta como recuperado)
   if (f.cat === "derrame") return f.desde === 4 || f.desde === 6 ? null : MOTIVOS[f.mot] ? f.mot : "obsx";
@@ -2068,7 +2071,7 @@ function datos34() {
       const k = codigo34(f); if (!k) continue; const s = k === "recu" ? -1 : 1;
       r.hl[k] += s * f.hl; r.pe[k] += s * f.pe; r.bu[k] += s * f.bu;
       const x = uDe(un34(D.artIdx.get(f.cod))); for (const q of ["hl", "pe", "bu"]) x[q][k] = (x[q][k] || 0) + s * f[q];
-      if (keyMot(f) === "motPri") { r.rotAlmHL += f.hl; x.rotAlmHL += f.hl; }
+      if (keyMot(f) === "motPri" && f.mot !== MOT_NA) { r.rotAlmHL += f.hl; x.rotAlmHL += f.hl; }
       if (keyMot(f)) { r.hlMot += f.hl; if (MOTIVOS[f.mot]) r.hlConMot += f.hl; }
     }
     if (D.V[m]) for (const [a, h] of D.V[m].hl) { const x = uDe(un34(a)), hb = D.A[a]?.hlB; r.hlVen += h; x.hlVen += h; if (hb > 0) { r.buVen += h / hb; x.buVen += h / hb; } }
@@ -2444,7 +2447,7 @@ function tarjetaMotivos(raw, filas, C) {
   const totM = [...pm.values()].reduce((s, v) => s + v, 0);
   const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, C.t, el("span", {class: "sub"}, ` · ${lista.filter(d => !sinMot.has(d.nro)).length} de ${lista.length} comprobantes clasificados · ${C.sub}`)));
   card.append(el("div", {class: "mm-par"}, ...[...pm.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => el("div", {class: "mm-barra"},
-    el("span", {class: "mm-bt"}, k === "_" ? "Sin clasificar" : MOTIVOS[k]), el("span", {class: "mm-bb"}, el("i", {style: `width:${totM ? v / totM * 100 : 0}%;background:${k === "_" ? "#c9ced6" : C.col}`})),
+    el("span", {class: "mm-bt"}, k === "_" ? "Sin clasificar" : MOTIVOS[k]), el("span", {class: "mm-bb"}, el("i", {style: `width:${totM ? v / totM * 100 : 0}%;background:${k === "_" ? "#c9ced6" : k === MOT_NA ? COL_NA : C.col}`})),
     el("span", {class: "mm-bv"}, `${fmtU(v)} · ${fPct(totM ? v / totM : null)}`)))));
   if (!lista.length) card.append(el("div", {class: "nota"}, C.vacio));
   else card.append(el("div", {class: "tw", style: "max-height:520px"}, el("table", {class: "tt"},
@@ -2473,13 +2476,14 @@ function filaMotivo(d, C) {
     if (await guardarCfg(C.doc, {m: nuevos}, "Guardado.")) { MM[C.key] = nuevos; if (editor) ST.mDiv = null; refrescar(); } };
   if (D.esAdmin) {
     const pend = abierto && ST.mDivSel ? ST.mDivSel : m;      // lo que había elegido antes de abrir ✂ (sin guardar)
-    s = selMotivo(pend.m); r = el("input", {class: "inp", type: "text", value: pend.r || "", placeholder: "comentario de Chess / quién", style: "min-width:0;width:190px"});
+    s = selMotivo(pend.m); const pintarNA = () => { s.style.background = s.value === MOT_NA ? BG_NA : ""; s.style.color = s.value === MOT_NA ? COL_NA : ""; s.style.fontWeight = s.value === MOT_NA ? "600" : ""; };
+    pintarNA(); s.addEventListener("change", pintarNA); r = el("input", {class: "inp", type: "text", value: pend.r || "", placeholder: "comentario de Chess / quién", style: "min-width:0;width:190px"});
     tdM.append(s); if (nPartes) tdM.append(el("div", {class: "nota", style: "margin:2px 0 0"}, `✂ ${nPartes} ${nPartes === 1 ? "parte" : "partes"} con otro motivo`));
     tdR.append(r);
     tdB.append(el("button", {class: "btn", style: "margin:0", onclick: guardar}, "Guardar"), " ",
       el("button", {class: "limpiar", title: "Asignar otro motivo a una parte de los bultos/unidades", onclick: () => { ST.mDiv = abierto ? null : C.key + "|" + d.nro; ST.mDivSel = {m: s.value, r: r.value}; refrescar(); }}, abierto ? "cerrar ✂" : "✂ dividir"));
   } else {
-    tdM.append(MOTIVOS[motK(m.m)] || el("span", {class: "nota"}, "sin clasificar"));
+    tdM.append(motK(m.m) === MOT_NA ? el("span", {style: `color:${COL_NA};font-weight:600`}, MOTIVOS[MOT_NA]) : MOTIVOS[motK(m.m)] || el("span", {class: "nota"}, "sin clasificar"));
     if (nPartes) tdM.append(el("div", {class: "nota", style: "margin:2px 0 0"}, `✂ ${nPartes} ${nPartes === 1 ? "parte" : "partes"} con otro motivo`));
     tdR.append(m.r || "");
   }
@@ -2487,7 +2491,8 @@ function filaMotivo(d, C) {
   const elegido = ST.mNro && ST.mNro.nro === d.nro && ST.mNro.tipo === d.tipo;
   const verDetalle = e => { if (e.target.closest("select,input,button,a")) return; ST.mNro = elegido ? null : {nro: d.nro, tipo: d.tipo, f: d.f}; refrescar();
     if (!elegido) setTimeout(() => document.getElementById("mm-det-ancla")?.scrollIntoView({behavior: "smooth", block: "start"}), 60); };
-  const tr = el("tr", {class: elegido ? "sel" : "", style: "cursor:pointer" + (elegido ? ";background:#fff4e5" : ""), title: "Tocá para ver abajo los artículos y bultos de este comprobante", onclick: verDetalle},
+  const esNA = motK(m.m) === MOT_NA;
+  const tr = el("tr", {class: elegido ? "sel" : "", style: "cursor:pointer" + (elegido ? ";background:#fff4e5" : esNA ? `;background:${BG_NA};color:${COL_NA}` : ""), title: "Tocá para ver abajo los artículos y bultos de este comprobante", onclick: verDetalle},
     el("td", {}, fechaCorta(d.f)), el("td", {}, `${d.tipo}-${String(d.nro).padStart(8, "0")}`), el("td", {}, DEP_TXT[d.desde] || "¿?"),
     el("td", {class: "num", title: detalle, style: "cursor:help;text-decoration:underline dotted"}, fInt(d.arts.size)), el("td", {class: "num"}, nf1.format(d.bu)), el("td", {class: "num"}, fmtU(d.v)), tdM, tdR, tdB);
   if (!abierto || !D.esAdmin) return [tr];
