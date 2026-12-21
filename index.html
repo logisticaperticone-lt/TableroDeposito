@@ -1738,10 +1738,10 @@ const MM_UNI = {hl: "HL", bu: "Bultos", pe: "$"};
 // códigos de motivo del DPO 3.4 (R3.4.1: rotura en stock y picking, diferencias de inventario, obsolescencia, robo, frescura y otros;
 // más las aperturas "rotura por autoelevador" y "rotura por ayudante"). Los mismos para el derrame y para los envíos al PRI.
 const MOTIVOS = {pick: "Rotura en picking (ayudante)", auto: "Rotura por autoelevador", stock: "Rotura en stock / almacenamiento", inter: "Rotura interplanta / llega dañado",
-  carga: "Rotura en carga o reparto", venc: "Obsolescencia / vencido", fefo: "Frescura / quiebre de FEFO", fab: "Defecto de fábrica / calidad", robo: "Robo / faltante", otro: "Otros", na: "No aplica (no es pérdida)"};
+  carga: "Rotura durante carga", venc: "Obsolescencia / vencido", fefo: "Frescura / quiebre de FEFO", fab: "Defecto de fábrica / calidad", robo: "Robo / faltante", otro: "Otros", na: "No aplica (no es pérdida)"};
 const MOT_DESC = {pick: "Se rompió armando pedidos en la cancha de picking (ayudante / armador)", auto: "Se rompió moviéndolo con el autoelevador (operador de clark)",
   stock: "Se rompió estando almacenado: caída de pallet, estiba, aplastamiento", inter: "Llegó roto en el camión de planta / otro centro (embalaje, paletizado)",
-  carga: "Se rompió cargando el camión o en el reparto", venc: "Venció o quedó obsoleto en el depósito", fefo: "Se pasó de frescura por no respetar FEFO (salió primero uno más nuevo)",
+  carga: "Se rompió en el depósito cargando el camión (lo del reparto/calle entra por DES)", venc: "Venció o quedó obsoleto en el depósito", fefo: "Se pasó de frescura por no respetar FEFO (salió primero uno más nuevo)",
   fab: "Defecto de fábrica: envase, tapa, etiqueta, calidad del producto", robo: "Robo o faltante sin explicación", otro: "Cualquier otro motivo (aclaralo en el comentario)",
   na: "No es una pérdida (error de depósito, se recuperó, movimiento interno): queda clasificado pero NO suma en el 3.4"};
 const MOT_NA = "na", COL_NA = "#6b7fa0", BG_NA = "#eaf0f8";        // "No aplica": color propio en tablas y barras
@@ -1974,7 +1974,8 @@ function tablaDPO() {
     ["", "· de eso, rotura de picking (ayudante)", "Envíos al PRI con motivo picking (Movimientos y motivos)", m => S(m, f => keyMot(f) === "motPri" && f.mot === "pick")],
     ["", "· de eso, rotura por autoelevador", "Envíos al PRI con motivo autoelevador", m => S(m, f => keyMot(f) === "motPri" && f.mot === "auto")],
     ["", "· de eso, interplanta / llega dañado", "Envíos al PRI con motivo interplanta", m => S(m, f => keyMot(f) === "motPri" && f.mot === "inter")],
-    ["", "· de eso, otros motivos", "Envíos al PRI con otro motivo cargado", m => S(m, f => keyMot(f) === "motPri" && MOTIVOS[f.mot] && !["pick", "auto", "inter", MOT_NA].includes(f.mot))],
+    ["", "· de eso, rotura durante carga", "Envíos al PRI con motivo rotura durante carga (rotura del almacén)", m => S(m, f => keyMot(f) === "motPri" && f.mot === "carga")],
+    ["", "· de eso, otros motivos", "Envíos al PRI con otro motivo cargado", m => S(m, f => keyMot(f) === "motPri" && MOTIVOS[f.mot] && !["pick", "auto", "inter", "carga", MOT_NA].includes(f.mot))],
     ["", "· de eso, sin clasificar", "Falta clasificarlos en Movimientos y motivos", m => S(m, f => keyMot(f) === "motPri" && !MOTIVOS[f.mot])],
     ["", "Descargas de camión al PRI (DES)", "Lo que vuelve roto/faltante de la calle", m => S(m, f => f.cat === "ingpri" && /^DESCARGA/.test(f.tipo))],
     ["#45", "HL Perdidos debido a obsolescencia", "Lo que entró al Derrame", m => S(m, f => f.cat === "derrame")],
