@@ -1732,7 +1732,7 @@ for (const [k, [, t]] of Object.entries(PAG_VENTAS)) PAGINAS[k] = {t, sinFiltros
 // Precios: listas de precios (LDP) que sube un admin -> deposito_config/ldp (índice) + ldp_AAAA-MM-DD (precios).
 // Motivos del derrame (DPO 3.4): los carga un admin por comprobante -> deposito_config/motivos_mermas.
 const DEP_TXT = {1: "Casa central", 2: "Ventas mostrador", 4: "P.R.I", 5: "Derrame", 6: "Producto bloqueado", 9: "Depósito 2"};
-const MM = {cargando: null, error: null, meses: {}, stock: null, ldp: [], mot: {}, motPri: {}, listo: false};
+const MM = {cargando: null, error: null, meses: {}, stock: null, ldp: [], mot: {}, motPri: {}, motBlo: {}, listo: false};
 const MM_PRECIOS = {lista: ["Precio de lista", "Precio Lista de la LDP: lo que nos cuesta el producto (sin IVA)"], pnsf: ["Precio neto (PNSF)", "Precio de lista menos el RDF"], pnft: ["Precio de venta (PNFT trad.)", "Precio final al tradicional: la venta que se pierde"]};
 const MM_UNI = {hl: "HL", bu: "Bultos", pe: "$"};
 // códigos de motivo del DPO 3.4 (R3.4.1: rotura en stock y picking, diferencias de inventario, obsolescencia, robo, frescura y otros;
@@ -1758,11 +1758,11 @@ const fMonK = v => v == null || !isFinite(v) ? "" : Math.abs(v) >= 1e6 ? "$ " + 
 
 async function cargarMermas() {
   if (MM.listo) return;
-  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, motPri: j.motPri || {}, listo: true}); ENVM.meses = j.env || {}; return; }
+  if (LOCAL()) { const j = D.mermasLocal || {}; Object.assign(MM, {meses: j.meses || {}, stock: j.stock || null, ldp: j.ldp || [], mot: j.mot || {}, motPri: j.motPri || {}, motBlo: j.motBlo || {}, listo: true}); ENVM.meses = j.env || {}; return; }
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } };
-  const [meta, stock, ldpIdx, mot, ped, motPri, met34, acc34] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas"), get(COL_CFG, "motivos_pri"), get(COL_CFG, "metas_34"), get(COL_CFG, "acciones_34")]);
-  MM.motPri = motPri?.m || {};
+  const [meta, stock, ldpIdx, mot, ped, motPri, met34, acc34, motBlo] = await Promise.all([get(COL_DEP, "mm_meta"), get(COL_DEP, "mm_stock"), get(COL_CFG, "ldp"), get(COL_CFG, "motivos_mermas"), get(COL_CFG, "pedido_mermas"), get(COL_CFG, "motivos_pri"), get(COL_CFG, "metas_34"), get(COL_CFG, "acciones_34"), get(COL_CFG, "motivos_bloq")]);
+  MM.motPri = motPri?.m || {}; MM.motBlo = motBlo?.m || {};
   MM.metas34 = met34 || {}; MM.acc34 = acc34?.l || [];
   MM.pedido = ped || {};
   const meses = Object.keys(meta?.meses || {}).sort(), mesesEnv = Object.keys(meta?.env || {}).sort();
@@ -1828,7 +1828,7 @@ function clasificarMes(M) {
 }
 // reparte cada renglón del derrame y de los envíos al PRI entre motivos: las partes cargadas a mano (✂ dividir)
 // y el resto con el motivo del comprobante. Devuelve las mismas filas con f.mot (o "" si no tiene motivo).
-const keyMot = f => f.cat === "derrame" ? "mot" : f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo) ? "motPri" : null;
+const keyMot = f => f.cat === "derrame" ? "mot" : f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo) ? "motPri" : f.cat === "ingblo" ? "motBlo" : null;
 function expandirMot(filas) {
   const grp = new Map();
   for (const f of filas) { const key = keyMot(f); if (!key) continue; const g = key + "|" + f.nro + "|" + f.cod, o = grp.get(g) || {bu: 0, n: 0}; o.bu += Math.abs(f.bu); o.n++; grp.set(g, o); }
@@ -2035,8 +2035,9 @@ function paretoMermas(fs, sel) {
 const ROTURA34 = ["pick", "auto", "stock", "inter", "carga"];
 const INICIO_34 = "2026-12";     // desde acá se cargan motivos y planes (seguimiento fino); lo anterior es historial para comparar (LY)
 const COD34 = [
-  ...Object.entries(MOTIVOS).map(([k, t]) => ({k, t, g: ROTURA34.includes(k) ? "rotura" : "perdida", d: MOT_DESC[k] + " · envíos al PRI y derrames con este motivo"})),
+  ...Object.entries(MOTIVOS).map(([k, t]) => ({k, t, g: ROTURA34.includes(k) ? "rotura" : "perdida", d: MOT_DESC[k] + " · envíos al PRI, a bloqueado y derrames con este motivo"})),
   {k: "ensx", t: "Rotura en almacén sin motivo", g: "rotura", d: "Envíos al PRI que todavía no tienen motivo: clasificalos en Movimientos y motivos"},
+  {k: "blox", t: "Producto bloqueado sin motivo", g: "rotura", d: "Envíos a Producto bloqueado que todavía no tienen motivo: clasificalos en Movimientos y motivos"},
   {k: "obsx", t: "Derrame sin motivo", g: "perdida", d: "Lo que entró al Derrame desde casa central y todavía no tiene motivo"},
   {k: "des", t: "Rotura / faltante en la entrega (calle)", g: "rotura", d: "Descargas de camión que entran al PRI"},
   {k: "inv", t: "Diferencias de inventario", g: "perdida", d: "Faltantes menos sobrantes de los recuentos"},
@@ -2047,6 +2048,7 @@ const COD34 = [
 // lo que pasa del PRI/bloqueado al Derrame, o se consume desde ahí, ya se contó cuando entró al PRI.
 function codigo34(f) {
   if (f.cat === "ingpri") return /^DESCARGA/.test(f.tipo) ? "des" : MOTIVOS[f.mot] ? f.mot : "ensx";
+  if (f.cat === "ingblo") return MOTIVOS[f.mot] ? f.mot : "blox";       // lo que entra a bloqueado es la misma pérdida que el PRI (si vuelve, resta como recuperado)
   if (f.cat === "derrame") return f.desde === 4 || f.desde === 6 ? null : MOTIVOS[f.mot] ? f.mot : "obsx";
   if (f.cat === "difinv") return "inv";
   if (f.cat === "consumo") return f.dep === 4 || f.dep === 6 ? null : "cons";
@@ -2386,6 +2388,7 @@ PAGINAS.mm_mov = {t: "Movimientos y motivos", sinFiltros: true, r() {
   const filas = expandirMot(raw);
   p.append(ayudaMotivos());
   p.append(tarjetaMotivos(raw, filas, CFG_MOT.pri));
+  p.append(tarjetaMotivos(raw, filas, CFG_MOT.blo));
   p.append(tarjetaMotivos(raw, filas, CFG_MOT.derrame));
   // detalle de todos los movimientos
   const tipoSel = ST.mCat || "*";
@@ -2426,6 +2429,9 @@ const CFG_MOT = {
   pri: {t: "Envíos al P.R.I desde casa central (ENS) · rotura de depósito", sub: "picking / autoelevador / stock / interplanta…", key: "motPri", doc: "motivos_pri", col: "#d9a300",
     filtro: f => f.cat === "ingpri" && !/^DESCARGA/.test(f.tipo), vacio: "No hubo envíos al PRI en el período.",
     nota: "Clasificá cada envío según el comentario que tiene en Chess. Si mezcla causas, usá ✂ dividir. Tocá un renglón para ver abajo los artículos y bultos. Las descargas de camión (DES) no van acá: son rotura/faltante de la calle."},
+  blo: {t: "Envíos a Producto bloqueado (depósito 6)", sub: "misma pérdida que el PRI: darle motivo igual", key: "motBlo", doc: "motivos_bloq", col: "#b07b00",
+    filtro: f => f.cat === "ingblo", vacio: "No hubo envíos a Producto bloqueado en el período.",
+    nota: "Muchas veces se manda a bloqueado lo que tendría que ir al PRI: clasificalo con el mismo criterio (picking, autoelevador, vencido…). Cuenta en el FGLI/SCL del 3.4 con su motivo; si después vuelve a casa central, resta como recuperado."},
 };
 function tarjetaMotivos(raw, filas, C) {
   const docs = new Map();
