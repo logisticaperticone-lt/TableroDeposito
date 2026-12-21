@@ -3183,7 +3183,8 @@ function armarTraza(meses, K, R, meta) {
     for (const l of r.l) lin.push({pla: l[0], cli: r.cli[l[1]], cb: r.cb[l[2]], cod: l[3], b: l[4], est: r.est[l[5]], ped: l[6], f: l[7], mot: l[8] || ""});
   });
   const porPla = new Map(); for (const l of lin) { if (!porPla.has(l.pla)) porPla.set(l.pla, []); porPla.get(l.pla).push(l); }
-  Object.assign(TZ, {meses, mov, art, rem, car, lote, lin, pla, porPla, fin: ult?.fin || {}, corte: ult?.corte || "", gen: meta?.actualizado || "", listo: true});
+  const conVto = new Set(mov.filter(x => x.vto).map(x => x.cod));        // artículos que llevan lote (los envases nunca traen vto)
+  Object.assign(TZ, {meses, mov, art, rem, car, lote, lin, pla, porPla, conVto, cal: null, fin: ult?.fin || {}, corte: ult?.corte || "", gen: meta?.actualizado || "", listo: true});
 }
 function asegurarTraza() {
   if (TZ.listo || TZ.error) return true;
@@ -3256,6 +3257,49 @@ function tzBuscador(ph, val, set) {
   let tm; i.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { set(i.value); refrescar(); setTimeout(() => { const n = document.querySelector("input[type=search]"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 350); });
   return i;
 }
+// Indicador de calidad del dato (R3.2.1): % de bultos con lote en ingresos, cargas y descargas, y cómo quedan las cargas
+// para el recall (un solo vto = exacto; varios = proporcional; sin vto = no se puede seguir). Solo artículos que llevan lote.
+function calidadTraza() {
+  if (TZ.cal) return TZ.cal;
+  const C = {};
+  const c = m => C[m] || (C[m] = {rB: 0, rS: 0, rN: new Set(), rNS: new Set(), cB: 0, cS: 0, dB: 0, dS: 0, lin: new Map(), cars: new Set()});
+  for (const x of TZ.mov) {
+    const m = String(x.f).slice(0, 4) + "-" + String(x.f).slice(4, 6), o = c(m), b = Math.abs(x.b);
+    if (x.t === "CARGA") o.cars.add(x.nro);
+    if (!TZ.conVto.has(x.cod)) continue;
+    if (x.t === "REMITO") { const kr = (x.ser ? x.ser + "-" : "") + x.nro; o.rB += b; o.rN.add(kr); if (!x.vto) { o.rS += b; o.rNS.add(kr); } }
+    else if (x.t === "CARGA") { o.cB += b; if (!x.vto) o.cS += b; const k = x.nro + "|" + x.cod; if (!o.lin.has(k)) o.lin.set(k, new Set()); o.lin.get(k).add(x.vto || 0); }
+    else if (x.t === "DESCARGA") { o.dB += b; if (!x.vto) o.dS += b; }
+  }
+  const out = {};
+  for (const [m, o] of Object.entries(C)) {
+    let ex = 0, pr = 0, sv = 0; for (const v of o.lin.values()) v.size > 1 ? pr++ : v.has(0) ? sv++ : ex++;
+    const n = o.lin.size || 1, conPla = [...o.cars].filter(nro => TZ.porPla.has(nro)).length;
+    out[m] = {rem: o.rB ? 1 - o.rS / o.rB : null, remN: `${o.rN.size - o.rNS.size} de ${o.rN.size}`, car: o.cB ? 1 - o.cS / o.cB : null, des: o.dB ? 1 - o.dS / o.dB : null,
+      ex: ex / n, pr: pr / n, sv: sv / n, pla: o.cars.size ? conPla / o.cars.size : null, plaN: `${conPla} de ${o.cars.size}`};
+  }
+  return (TZ.cal = out);
+}
+function tarjetaCalidadTraza() {
+  const cal = calidadTraza(), ms = TZ.meses.filter(m => cal[m]);
+  const sem = v => v == null ? "" : v >= 0.98 ? "background:#e3f5ea;color:#1d6b40" : v >= 0.9 ? "background:#fff4d6;color:#7a5a00" : "background:#fde4e4;color:#9b2c2c";
+  const semInv = v => v == null ? "" : v <= 0.02 ? "background:#e3f5ea;color:#1d6b40" : v <= 0.1 ? "background:#fff4d6;color:#7a5a00" : "background:#fde4e4;color:#9b2c2c";
+  const pc = v => v == null ? "–" : (v * 100).toLocaleString("es-AR", {maximumFractionDigits: 1}) + "%";
+  const filas = [
+    ["Ingresos (remitos) con vto", "% de bultos de los remitos de Quilmes cargados con su fecha de vto", m => cal[m].rem, sem, m => `remitos completos: ${cal[m].remN}`],
+    ["Cargas con vto", "% de bultos cargados a reparto con lote elegido", m => cal[m].car, sem],
+    ["Descargas con vto", "% de bultos que volvieron del reparto con lote", m => cal[m].des, sem],
+    ["Cargas trazables exacto", "carga × artículo de un solo vto: los clientes de ese lote son exactos", m => cal[m].ex, sem],
+    ["Cargas en proporción", "carga × artículo con varios vto: el reparto por cliente es estimado", m => cal[m].pr, semInv],
+    ["Cargas sin vto", "carga × artículo sin lote: no se puede seguir", m => cal[m].sv, semInv],
+    ["Cargas con planilla de reparto", "cargas del Kardex que tienen el detalle de clientes", m => cal[m].pla, sem, m => cal[m].plaN]];
+  return el("div", {class: "card"}, el("b", {}, "Indicador de calidad del dato (R3.2.1)"),
+    el("div", {class: "nota", style: "margin:2px 0 8px"}, "Solo artículos que llevan lote: los envases (cajones, botellas, paletas CHEP, chapadur) nunca traen vto en Chess y no cuentan. Verde ≥ 98% · amarillo 90–98% · rojo < 90%."),
+    el("div", {class: "tw"}, el("table", {class: "tt"},
+      el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Indicador"), ...ms.map(m => el("th", {}, mesTxt(m))))),
+      el("tbody", {}, ...filas.map(([t, d, f, s, tip]) => el("tr", {}, el("td", {style: "text-align:left", title: d}, t, el("div", {class: "nota"}, d)),
+        ...ms.map(m => { const v = f(m); return el("td", {class: "num", style: s(v), title: tip ? tip(m) : ""}, pc(v)); })))))));
+}
 const tzLink = (txt, fn) => el("a", {href: "#", onclick: e => { e.preventDefault(); fn(); guardarEstado(); refrescar(); }}, txt);
 PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   const p = el("div");
@@ -3264,6 +3308,7 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   if (TZ.error) { p.append(el("div", {class: "card"}, TZ.error)); return p; }
   if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Todavía no hay datos de trazabilidad: se bajan con la corrida de la noche (o la opción “Depósito: trazabilidad” de la bajada).")); return p; }
   p.append(el("div", {class: "nota", style: "margin:4px 0 10px"}, `Datos de ${rangoTxt(TZ.meses)} · Kardex al ${fechaCorta(TZ.corte)} · ${nf0.format(TZ.rem.size)} remitos de ingreso · ${nf0.format(TZ.car.size)} cargas · ${nf0.format(TZ.porPla.size)} planillas de reparto · actualizado ${fLocal(TZ.gen)}`));
+  p.append(tarjetaCalidadTraza());
   const modo = ST.tzModo || "cli";
   p.append(el("div", {style: "margin-bottom:12px"}, seg([["cli", "Por cliente"], ["lote", "Por artículo y lote"], ["rem", "Por remito (recall)"], ["car", "Por carga"], ["neg", "Lotes a corregir"]], modo, k => { ST.tzModo = k; })));
   const q = norm(ST.tzQ || "");
@@ -3322,10 +3367,10 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   }
   // lotes a corregir
   const malos = [];
-  for (const [cod, vs] of Object.entries(TZ.fin)) for (const [v, [b]] of Object.entries(vs)) if (b < 0 || (+v === 0 && b)) malos.push([+cod, +v, b]);
+  for (const [cod, vs] of Object.entries(TZ.fin)) if (TZ.conVto.has(+cod)) for (const [v, [b]] of Object.entries(vs)) if (b < 0 || (+v === 0 && b)) malos.push([+cod, +v, b]);
   malos.sort((a, b) => a[2] - b[2]);
   p.append(el("div", {class: "tiles"}, tile("Lotes con saldo negativo", nf0.format(malos.filter(m => m[2] < 0).length), "se cargó o movió más de lo que había en ese vto", "alerta"),
-    tile("Artículos con bultos sin vto", nf0.format(malos.filter(m => !m[1]).length), "stock sin lote asignado")));
+    tile("Artículos con bultos sin vto", nf0.format(malos.filter(m => !m[1]).length), "stock sin lote asignado (sin contar envases)")));
   p.append(el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between"}, el("b", {}, `Stock por lote al ${fechaCorta(TZ.corte)} que hay que corregir en Chess`),
     el("button", {class: "btn", onclick: () => csvDescarga("lotes_a_corregir.csv", ["Código", "Artículo", "Vto", "Bultos"], malos.map(m => [m[0], TZ.art[m[0]] || "", fVto(m[1]), nfB.format(m[2])]))}, "Descargar CSV")),
     tablaSimple(["Artículo", "Lote (vto)", "Bultos", "Otros lotes del artículo"], malos.map(([cod, v, b]) => [tzArt(cod), fVto(v), nfB.format(b),
