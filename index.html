@@ -3398,6 +3398,17 @@ Por qué es la mejor opción con lo que hay: el límite de abajo (fecha del remi
 
 Qué cambia con LoToWarehouse: cuando registre qué lote sale de cada posición en cada carga, vamos a poder pasar de "lotes posibles" a "lote exacto" por cliente. Esta ventana queda como respaldo.`;
 let TZ_EXPL_EDIT = false;
+// documentos del tablero (SOP, planillas): guardados en docs/*.b64 (el repo se edita desde el editor web de GitHub, que solo sube texto)
+async function abrirDocB64(arch, mime, ver) {
+  const w = ver ? window.open("", "_blank") : null;
+  try {
+    const r = await fetch(`docs/${arch}.b64?v=${Date.now()}`); if (!r.ok) throw new Error("no está en el repositorio (" + r.status + ")");
+    const bin = atob((await r.text()).replace(/\s/g, "")), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([u8], {type: mime}));
+    if (w) w.location = url; else { const a = el("a", {href: url, download: arch}); document.body.append(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (e) { if (w) w.close(); mostrarAviso(`No se pudo abrir ${arch}: ${e.message}`, "error"); }
+}
 function tarjetaExplicaTraza() {
   const n = (D.notas || {}).tz_explica, txt = n?.txt || TZ_EXPLICA, adm = D.esAdmin;
   const d = el("details", {class: "card", style: "border-left:4px solid #d9a300;background:#fffbea"}, el("summary", {style: "cursor:pointer;font-weight:700"}, "⚠ Por qué mostramos lotes posibles y no el lote exacto de cada cliente"));
@@ -3427,6 +3438,11 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Todavía no hay datos de trazabilidad: se bajan con la corrida de la noche (o la opción “Depósito: trazabilidad” de la bajada).")); return p; }
   p.append(el("div", {class: "nota", style: "margin:4px 0 10px"}, `Datos de ${rangoTxt(TZ.meses)} · Kardex al ${fechaCorta(TZ.corte)} · ${nf0.format(TZ.rem.size)} remitos de ingreso · ${nf0.format(TZ.car.size)} cargas · ${nf0.format(TZ.porPla.size)} planillas de reparto · actualizado ${fLocal(TZ.gen)}`));
   p.append(tarjetaExplicaTraza());
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "📋 Procedimiento de recall (R3.2.3)"),
+    el("a", {class: "btn prim", href: "docs/sop-recall.html", target: "_blank", rel: "noopener"}, "Ver SOP"),
+    el("button", {class: "btn", onclick: () => abrirDocB64("SOP_Recall_Trazabilidad.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}, "SOP en Word"),
+    el("button", {class: "btn", onclick: () => abrirDocB64("Planilla_Simulacro_Recall.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, "Planilla del simulacro (Excel)"),
+    el("span", {class: "nota", style: "margin:0"}, "Paso a paso para un recall o simulacro usando esta pestaña. La hoja 4 de la planilla recibe el CSV de “Descargar lista de posibles”.")));
   p.append(tarjetaCalidadTraza());
   const selM = el("select", {class: "inp", style: "min-width:0;width:auto"}, ...TZ_MARGENES.map(m => el("option", {value: m}, m ? `${m} días` : "sin margen")));
   selM.value = tzMargen(); selM.addEventListener("change", () => { ST.tzMargen = +selM.value; guardarEstado(); refrescar(); });
