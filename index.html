@@ -3210,6 +3210,22 @@ function trazaLote(cod, vto) {
   const s = arr => arr.reduce((a, x) => a + x.b, 0);
   return {cod, vto, ing, salidas, dev, otros, stock, tIng: s(ing), tCar: -s(cargas), tDev: s(dev), tOtros: s(otros)};
 }
+// ficha del cliente para ubicarlo en un recall: maestro de clientes de Chess que sube el Tablero Comercial (tablero_docs/base.cli).
+// Domicilio y teléfono aparecen cuando la bajada del Tablero Comercial los incluye (cliCampos "domicilio" / "telefono").
+let CLI_IDX = null;
+function fichaCli(txt) {
+  if (!CLI_IDX) {
+    CLI_IDX = new Map(); const b = D.docs?.base, cc = b?.cliCampos || [], ix = k => cc.indexOf(k);
+    const sup = new Map((D.mapeosRaw?.supervisores || []).map(r => Array.isArray(r) ? [norm(r[0]), r[1]] : [norm(r?.v || ""), r?.s || ""]));
+    for (const r of b?.cli || []) {
+      const g = k => { const i = ix(k); return i < 0 ? "" : String(r[i] ?? "").trim(); }, vend = g("vendedor");
+      CLI_IDX.set(+r[0], {vend, pv: g("pv"), sup: sup.get(norm(vend)) || g("supChess"), sub: g("subcanal"), loc: g("localidad"), dias: g("diasVisita"), dom: g("domicilio"), tel: g("telefono")});
+    }
+  }
+  return CLI_IDX.get(parseInt(String(txt || ""), 10)) || null;
+}
+const COLS_CLI = ["Domicilio", "Localidad", "Teléfono", "Vendedor", "Supervisor", "Días de visita"];
+const colsCli = txt => { const c = fichaCli(txt); return c ? [c.dom, c.loc, c.tel, c.pv && c.pv !== "0" ? `${c.pv} - ${c.vend}` : c.vend, c.sup, c.dias] : ["", "", "", "", "", ""]; };
 function csvDescarga(nombre, cab, filas) {
   const lin = [cab.join(";"), ...filas.map(f => f.map(c => String(c ?? "").replace(/;/g, ",")).join(";"))];
   el("a", {href: URL.createObjectURL(new Blob(["﻿" + lin.join("\n")], {type: "text/csv"})), download: nombre}).click();
@@ -3217,10 +3233,10 @@ function csvDescarga(nombre, cab, filas) {
 function filasRecall(T) {
   const out = [];
   for (const s of T.salidas) for (const l of s.lineas) { const p = TZ.pla[s.nro] || [];
-    out.push([fVto(T.vto), T.cod, TZ.art[T.cod] || "", s.nro, fYmd(s.f), p[1] || "", p[2] || "", p[3] || "", l.cli, l.cb, fYmd(l.f), nfB.format(l.b), nfB.format(l.bLote), s.exacto ? "exacto" : "proporcional", l.est, l.mot]); }
+    out.push([fVto(T.vto), T.cod, TZ.art[T.cod] || "", s.nro, fYmd(s.f), p[1] || "", p[2] || "", p[3] || "", l.cli, ...colsCli(l.cli), l.cb, fYmd(l.f), nfB.format(l.b), nfB.format(l.bLote), s.exacto ? "exacto" : "proporcional", l.est, l.mot]); }
   return out;
 }
-const CAB_RECALL = ["Vto lote", "Código", "Artículo", "Carga/planilla", "Fecha carga", "Transporte", "Chofer", "Patente", "Cliente", "Comprobante", "Fecha entrega", "Bultos del artículo", "Bultos del lote", "Asignación", "Estado", "Motivo rechazo"];
+const CAB_RECALL = ["Vto lote", "Código", "Artículo", "Carga/planilla", "Fecha carga", "Transporte", "Chofer", "Patente", "Cliente", ...COLS_CLI, "Comprobante", "Fecha entrega", "Bultos del artículo", "Bultos del lote", "Asignación", "Estado", "Motivo rechazo"];
 function vistaLote(T, abierto = true) {
   const dif = T.tIng + T.tDev + T.tOtros - T.tCar;
   const det = el("details", {class: "card", open: abierto || null},
@@ -3362,11 +3378,13 @@ function recallVentana(cod, vto) {
   }
   filas.sort((a, b) => a.f - b.f || a.nro - b.nro); return {w, filas};
 }
-const CAB_VENT = ["Lote buscado (vto)", "Código", "Artículo", "Carga/planilla", "Fecha carga", "Transporte", "Chofer", "Patente", "Cliente", "Comprobante", "Fecha entrega", "Bultos del artículo", "Lotes activos ese día", "Cuáles", "Lote según Chess (teórico)", "Certeza", "Estado", "Motivo rechazo"];
+const CAB_VENT = ["Lote buscado (vto)", "Código", "Artículo", "Carga/planilla", "Fecha carga", "Transporte", "Chofer", "Patente", "Cliente", ...COLS_CLI, "Comprobante", "Fecha entrega", "Bultos del artículo", "Lotes activos ese día", "Cuáles", "Lote según Chess (teórico)", "Certeza", "Estado", "Motivo rechazo"];
 function filasVentanaCSV(cod, vto) {
   return recallVentana(cod, vto).filas.filter(r => r.l).map(r => { const p = TZ.pla[r.nro] || [], l = r.l;
-    return [fVto(vto), cod, TZ.art[cod] || "", r.nro, fYmd(r.f), p[1] || "", p[2] || "", p[3] || "", l.cli, l.cb, fYmd(l.f), nfB.format(l.b), r.pos.length, r.pos.map(w => fVto(w.vto)).join(" / "), r.chess.map(fVto).join(" / "), certeza(r.pos.length), l.est, l.mot]; });
+    return [fVto(vto), cod, TZ.art[cod] || "", r.nro, fYmd(r.f), p[1] || "", p[2] || "", p[3] || "", l.cli, ...colsCli(l.cli), l.cb, fYmd(l.f), nfB.format(l.b), r.pos.length, r.pos.map(w => fVto(w.vto)).join(" / "), r.chess.map(fVto).join(" / "), certeza(r.pos.length), l.est, l.mot]; });
 }
+const ubiCli = t => { const c = t && fichaCli(t); return c ? [c.dom, c.loc].filter(Boolean).join(" · ") + (c.tel ? " · ☎ " + c.tel : "") : ""; };
+const vendCli = t => { const c = t && fichaCli(t); return c ? c.vend + (c.sup ? " (" + c.sup + ")" : "") : ""; };
 function seccionVentana(T) {
   const {w, filas} = recallVentana(T.cod, T.vto), box = el("div", {style: "margin:10px 0"});
   if (!w) { box.append(el("div", {class: "aviso-box amar"}, "Este lote no tiene una ventana con fechas (sin remito ni cargas en el período y sin stock): no se puede armar la lista de posibles.")); return box; }
@@ -3379,8 +3397,8 @@ function seccionVentana(T) {
     tile("Cargas en la ventana", nf0.format(cargas.size), `${nfB.format(con.reduce((a, r) => a + r.l.b, 0))} bultos del artículo entregados`)));
   box.append(el("div", {style: "display:flex;justify-content:space-between;align-items:center;margin:6px 0"}, el("b", {}, "Clientes posibles (lista recomendada para recall)"),
     el("button", {class: "btn prim", onclick: () => csvDescarga(`recall_ventana_${T.cod}_${T.vto}.csv`, CAB_VENT, filasVentanaCSV(T.cod, T.vto))}, "Descargar lista de posibles (CSV)")));
-  box.append(tablaSimple(["Carga", "Fecha carga", "Cliente", "Comprobante", "Bultos", "Estado", "Lotes activos ese día (◄ = el buscado)", "Según Chess", "Certeza"],
-    filas.slice(0, 800).map(r => [tzLink(`CAR ${r.nro}`, () => { ST.tzModo = "car"; ST.tzCar = r.nro; }), fYmd(r.f), r.l ? r.l.cli : el("span", {class: "nota"}, "sin datos de reparto"), r.l?.cb || "", r.l ? nfB.format(r.l.b) : "",
+  box.append(tablaSimple(["Carga", "Fecha carga", "Cliente", "Ubicación", "Vendedor", "Comprobante", "Bultos", "Estado", "Lotes activos ese día (◄ = el buscado)", "Según Chess", "Certeza"],
+    filas.slice(0, 800).map(r => [tzLink(`CAR ${r.nro}`, () => { ST.tzModo = "car"; ST.tzCar = r.nro; }), fYmd(r.f), r.l ? r.l.cli : el("span", {class: "nota"}, "sin datos de reparto"), ubiCli(r.l?.cli), vendCli(r.l?.cli), r.l?.cb || "", r.l ? nfB.format(r.l.b) : "",
       r.l ? r.l.est + (r.l.mot ? " · " + r.l.mot : "") : "", txtPosibles(T.cod, r.pos, T.vto), r.chess.map(fVto).join(" · "),
       el("span", {style: r.pos.length === 1 ? "color:#1d6b40;font-weight:600" : "color:#7a5a00"}, certeza(r.pos.length))]), 460));
   if (filas.length > 800) box.append(el("div", {class: "nota"}, `Se muestran 800 de ${nf0.format(filas.length)} líneas: el CSV trae todas.`));
@@ -3840,7 +3858,7 @@ function refrescar() {
 }
 function iniciar(docs, extra) {
   armarModelo(docs, extra);
-  D.docs = docs; D.mapeosRaw = extra.mapeos || null; D.notas = (extra.notas && extra.notas.n) || {};
+  D.docs = docs; D.mapeosRaw = extra.mapeos || null; CLI_IDX = null; D.notas = (extra.notas && extra.notas.n) || {};
   D.esAdmin = !!extra.esAdmin; D.usuarios = extra.usuarios || null; D.metaFB = extra.meta || null;
   calcMovidos(); aplicarFiltros();
   const dsem = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(D.hoy + "T12:00:00").getDay()];
