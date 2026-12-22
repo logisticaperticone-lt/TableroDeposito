@@ -3683,8 +3683,25 @@ function calcAcciones() {
 const AC_TIPOS = {1: ["Mover stock para que la acción pegue", "mm-rojo"], 2: ["Acción con poco stock o nada", "mm-nar"], 3: ["Stock sin acción", "mm-amar"], 4: ["Acción por vencer con stock", "mm-vio"], 5: ["Dos códigos con stock: FEFO", "mm-verde"]};
 const AC_URG = [["Urgente", "background:#fde4e4;color:#9b2c2c"], ["Atención", "background:#fff4d6;color:#7a5a00"], ["Info", "background:#eef2f7;color:#4a5568"]];
 let AC_EQ_EDIT = false;
-PAGINAS.acc = {t: "Ingresos & acciones", soloAdmin: true, sinFiltros: true, r() {
+function ayudaAcc() {
+  const it = [["Qué es", "Cruza las acciones comerciales vigentes de Chess con el stock, los ingresos y la venta de Casa Central, y avisa qué hacer. Solo sugiere: los movimientos de stock en Chess los hace una persona."],
+    ["Cuándo se actualiza", "Todas las noches (menos los sábados), después de las 19 h. Arriba figuran dos fechas: la de las acciones y la del stock. El stock se corta cerca de las 19 h: puede tener descontadas las cargas del día siguiente y no incluir el próximo interplanta."],
+    ["Qué mirar todos los días", "Las tarjetas de arriba: cuántos avisos hay de cada tipo. Si tocás una, la tabla muestra solo ese tipo (tocala de nuevo para ver todos). La tabla de avisos está ordenada por urgencia (Urgente, Atención, Info) y se baja con el botón Excel."],
+    ["Mover stock para que la acción pegue", "El stock está en un código que la acción no toma y existe otro código del mismo producto que sí. Dice de qué código a cuál mover y cuántos bultos (si los packs son distintos, ya está convertido por unidades)."],
+    ["Acción con poco stock o nada", "Menos de 3 días de stock (amarillo) o menos de 1 día / sin stock (rojo). Avisar para pedir reposición."],
+    ["Stock sin acción", "Hay stock y ninguna acción lo toma. Si un equivalente tiene acción, dice a cuál moverlo; si no, hay que pedir acción."],
+    ["Acción por vencer con stock", "La acción cierra en 7 días o menos y, con la venta actual, va a sobrar stock."],
+    ["Dos códigos con stock (FEFO)", "El mismo producto está en dos códigos: dice cuál sacar primero según el vencimiento más próximo."],
+    ["Tablas de abajo", "Acción → SKUs: qué códigos toma cada acción, su stock, venta por día y días de stock. SKU → acciones: para un código, qué acciones lo toman (el buscador sirve para las dos). Equivalencias: qué códigos son el mismo producto; si alguna está mal, avisar a Ivo para corregirla."],
+    ["Ajustes", "Arriba se puede cambiar desde cuántos bultos avisar, los días de “por vencer”, los cortes de rojo y amarillo y los días de venta que se promedian (cada uno ve los suyos). “Ver Marketplace” muestra también esas acciones, ocultas por defecto."],
+    ["Cómo calcula", "Venta diaria = cargas menos descargas de los últimos días, contando solo los días que hubo stock (así un producto que recién entró no da una cobertura falsa). Días de stock = stock ÷ venta diaria. Quedan afuera envases, paletas y material POP."]];
+  const d = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
+  if (ST.acAyuda) d.open = true; d.addEventListener("toggle", () => { ST.acAyuda = d.open; });
+  return d;
+}
+PAGINAS.acc = {t: "Ingresos & acciones", sinFiltros: true, r() {
   const p = el("div");
+  p.append(ayudaAcc());
   if (!asegurarTraza() || !asegurarAcciones()) return el("div", {class: "card"}, "Cargando acciones, stock y ventas…");
   if (TZ.error || AC.error) { p.append(el("div", {class: "card"}, TZ.error || AC.error)); return p; }
   if (!AC.d) { p.append(el("div", {class: "card"}, "Todavía no hay acciones bajadas: las sube la corrida de la noche (o la opción “Depósito: acciones comerciales” de la bajada).")); return p; }
