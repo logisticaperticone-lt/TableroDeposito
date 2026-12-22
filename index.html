@@ -414,7 +414,7 @@ async function bajarExcel(nombre, hojas) {     // hojas: [[nombre, filas (array 
 const D = {};
 const ST = (() => { const def = {pag: "kpi", medida: "hl", preset: "auto", desde: null, hasta: null, sobre: "filtro", agrup: "uncal", devNiv: "un", ajSolo: "problemas", nivel: "familia", mUni: "pe", mPre: "lista"};
   try { return {...def, ...JSON.parse(localStorage.getItem("deposito_estado") || "{}")}; } catch { return def; } })();
-const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda, m34Ayuda: ST.m34Ayuda, m34u: ST.m34u, preset: ST.preset, abcMeses: ST.abcMeses, mMeses: ST.mMeses, envMeses: ST.envMeses, dMeses: ST.dMeses, m34Meses: ST.m34Meses, m34g: ST.m34g, m34gc: ST.m34gc, m34un: ST.m34un, tzMargen: ST.tzMargen})); } catch {} };
+const guardarEstado = () => { try { localStorage.setItem("deposito_estado", JSON.stringify({pag: ST.pag, medida: ST.medida, sobre: ST.sobre, agrup: ST.agrup, devNiv: ST.devNiv, nivel: ST.nivel, ultSub: ST.ultSub, kpiMeses: ST.kpiMeses, kpiSel: ST.kpiSel, kpiEsc: ST.kpiEsc, kpiModo: ST.kpiModo, kpiModoTop: ST.kpiModoTop, kpiAyuda: ST.kpiAyuda, vUni: ST.vUni, mUni: ST.mUni, mPre: ST.mPre, mDep: ST.mDep, mAyuda: ST.mAyuda, m34Ayuda: ST.m34Ayuda, m34u: ST.m34u, preset: ST.preset, abcMeses: ST.abcMeses, mMeses: ST.mMeses, envMeses: ST.envMeses, dMeses: ST.dMeses, m34Meses: ST.m34Meses, m34g: ST.m34g, m34gc: ST.m34gc, m34un: ST.m34un, tzMargen: ST.tzMargen, acCfg: ST.acCfg})); } catch {} };
 
 function armarModelo(docs, extra) {
   const b = docs.base;
@@ -3503,7 +3503,250 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   return p;
 }};
 
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ INGRESOS & ACCIONES
+// Cruza las acciones comerciales vigentes de Chess (bajada chess_acciones.py -> deposito_docs/ac_AAAA-MM-DD) con el stock,
+// los ingresos y la venta de Casa central (la trazabilidad: tz_k_AAAA-MM) y avisa qué hacer. SOLO SUGIERE: Chess no se toca.
+const AC = {listo: false, cargando: null, error: null, d: null, eq: null, gen: ""};
+// Equivalencias iniciales (armadas por descripción, las valida Ivo y se corrigen desde la pantalla). * = pack distinto (se convierte por unidades)
+const AC_EQUIV_INI = `Corona 710: 20433, 31116
+Corona 330: 20412, 64848
+Corona 473: 30551, 64967
+Corona 0.0 330: 32193, 64847
+Corona 0.0 473: 34752, 64968
+Quilmes litro: 7026, 46629
+Quilmes 710: 31242, 49647
+Quilmes 269: 1978, 63068
+Quilmes Stout litro: 7030, 46631
+Quilmes Stout 473: 13503, 46653
+Quilmes IPA 473: 28263, 46647
+Quilmes 0.0 473: 31215, 46648
+Quilmes 1890 litro: 7108, 29740
+Andes Origen Rubia litro: 16668, 31204
+Andes Origen Rubia 473: 16811, 31205
+Andes Origen Rubia 710: 29650, 31206, 29741
+Andes Origen IPA 473: 19254, 30467, 31015
+Stella 473: 13502, 24878, 24879, 30285
+Stella litro: 24880, 29790
+Stella 710 botella: 24248, 24882, 56250
+Stella 710 lata: 29649, 29709
+Stella Pure Gold 330: 47707, 56488
+Stella 0.0 473: 28315, 44489
+Stella 0.0 330: 28698, 44488, 28699
+Brahma 473: 7634, 12517, 30286
+Budweiser litro: 19019, 30546
+Budweiser 473: 19026, 30466, 30549
+Michelob 473: 29724, 30869, 46668, 31557, 29786
+Patagonia Lager 730: 31365, 32636
+Patagonia Amber 730: 18355, 32638
+Patagonia Vera 730: 25059, 32640
+Patagonia IPA 730: 18354, 32642
+Eco sin gas 500: 14933, 22278
+Eco con gas 500: 14934, 22277
+Glaciar 500: 873, 18066, 32293
+Glaciar bidón: 15163, 32707
+Pepsi lata: 30382, 30648
+Pepsi Black lata: 30479, 30793
+Pepsi Twist lata: 30500, 29644, 31069
+7UP lata: 30481, 31068
+Pepsi 500: 30642, 30663
+7UP 500: 30973, 30974`;
+const acParseEq = txt => String(txt || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+  const i = l.lastIndexOf(":"), n = i > 0 ? l.slice(0, i).trim() : "", c = (i > 0 ? l.slice(i + 1) : l).match(/\d+/g) || [];
+  return {n: n || "Grupo", c: [...new Set(c.map(Number))]};
+}).filter(g => g.c.length >= 2);
+const acEqTxt = l => l.map(g => `${g.n}: ${g.c.join(", ")}`).join("\n");
+async function cargarAcciones() {
+  const {fs, db} = FB;
+  const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(n, e.message); return null; } };
+  const meta = await get(COL_DEP, "ac_meta");
+  const eq = await get(COL_CFG, "acc_equiv");
+  AC.eq = eq && Array.isArray(eq.l) ? eq.l : acParseEq(AC_EQUIV_INI);
+  AC.eqPor = eq ? eq.por || "" : ""; AC.eqFecha = eq ? eq.actualizado || "" : "";
+  if (!meta || !meta.ultimo) { AC.d = null; AC.listo = true; return; }
+  const n = "ac_" + meta.ultimo, m = await get(COL_DEP, n);
+  if (!m || !m.partes) { AC.d = null; AC.listo = true; return; }
+  const ck = await idb.get(n);
+  if (ck && ck.version === m.generado) AC.d = ck.data;
+  else {
+    const ps = await Promise.all([...Array(m.partes).keys()].map(i => get(COL_DEP, `${n}_p${i}`)));
+    AC.d = await desdeB64(ps.map(p => p?.d || "").join(""));
+    await idb.set(n, {version: m.generado, data: AC.d});
+  }
+  AC.gen = m.generado; AC.listo = true;
+}
+function asegurarAcciones() {
+  if (AC.listo || AC.error) return true;
+  if (LOCAL()) { AC.error = "Ingresos & acciones se ve con el tablero conectado a Firebase."; return true; }
+  if (!AC.cargando) AC.cargando = cargarAcciones().catch(e => { AC.error = e.message || String(e); }).finally(() => { AC.cargando = null; AC.calc = null; refrescar(); });
+  return false;
+}
+// unidades por bulto: lista de precios si está; si no, de la descripción ("4X6 473" = 24, "X12 710" = 12)
+function acUb(cod) {
+  try { const ia = infoArt(cod); if (ia.ub > 0) return ia.ub; } catch (e) { /* sin LDP */ }
+  const d = String(TZ.art[cod] || AC.d?.art?.[cod]?.[0] || "").toUpperCase();
+  const a = d.match(/(?:^|\s)(\d{1,2})\s?X\s?(\d{1,2})(?=\s|$)/); if (a) return +a[1] * +a[2];
+  const b = d.match(/(?:^|\s)X\s?(\d{1,3})(?=\s|CC|$)/); if (b) return +b[1];
+  return 0;
+}
+const acDesc = cod => String(TZ.art[cod] || AC.d?.art?.[cod]?.[0] || "(artículo " + cod + ")");
+const acEsMP = cod => { const i = D.artIdx.get(+cod), a = i === undefined ? null : D.A[i]; return /MARKET|MKT/i.test(a?.unDs || "") || /MARKET|MKT/i.test(AC.d?.art?.[cod]?.[3] || ""); };
+const acAccMP = a => /^MP\s/i.test(a.desc) || (a.skus.length > 0 && a.skus.every(acEsMP));
+const acPct = a => { const b = (a.esc || []).map(e => e[1]); return b.length ? Math.max(...b) : 0; };
+const acPctTxt = a => { const e = a.esc || []; if (!e.length) return "–"; if (e.length === 1) return `${nfB.format(e[0][1])}%` + (e[0][0] > 1 ? ` desde ${nfB.format(e[0][0])}` : "");
+  return e.map(x => `${nfB.format(x[1])}% desde ${nfB.format(x[0])}`).join(" · "); };
+const ymdDe = iso => +String(iso || "").replace(/\D/g, "").slice(0, 8) || 0;
+const difDias = (a, b) => Math.round((new Date(+String(b).slice(0, 4), +String(b).slice(4, 6) - 1, +String(b).slice(6, 8)) - new Date(+String(a).slice(0, 4), +String(a).slice(4, 6) - 1, +String(a).slice(6, 8))) / 864e5);
+const AC_DEF = {umb: 20, venc: 7, rojo: 1, amar: 3, mp: false, dias: 30};
+const acCfg = () => ({...AC_DEF, ...(ST.acCfg || {})});
+// stock, ingresos y venta diaria por SKU (solo artículos con lote = producto; los envases, paletas y POP no llevan vto)
+function acSkus() {
+  prepLotes();
+  const cfg = acCfg(), fc = TZ.fc, f0 = sumarDiasYmd(fc, -(cfg.dias - 1)), S = new Map();
+  const s = cod => { let x = S.get(cod); if (!x) S.set(cod, x = {cod, stock: 0, vtoMin: 0, ing: 0, ultIng: 0, net: new Map(), venta: new Map()}); return x; };
+  for (const [c, vs] of Object.entries(TZ.fin)) { const cod = +c; if (!TZ.conVto.has(cod)) continue; const x = s(cod);
+    for (const [v, [b]] of Object.entries(vs)) { x.stock += b; if (+v > 0 && b > 0 && (!x.vtoMin || +v < x.vtoMin)) x.vtoMin = +v; } }
+  for (const m of TZ.mov) {
+    if (m.f < f0 || m.f > fc || !TZ.conVto.has(m.cod)) continue;
+    const x = s(m.cod), b = m.b;
+    x.net.set(m.f, (x.net.get(m.f) || 0) + b);
+    if (m.t === "REMITO" && b > 0) { x.ing += b; if (m.f > x.ultIng) x.ultIng = m.f; }
+    if (m.t === "CARGA" || m.t === "DESCARGA") x.venta.set(m.f, (x.venta.get(m.f) || 0) - b);
+  }
+  for (const x of S.values()) {     // venta diaria contando solo los días que hubo stock (o venta)
+    let fin = x.stock, n = 0, v = 0;
+    for (let d = fc; d >= f0; d = sumarDiasYmd(d, -1)) {
+      const ini = fin - (x.net.get(d) || 0), vd = x.venta.get(d) || 0;
+      if (ini > 0 || vd > 0) { n++; v += vd; }
+      fin = ini;
+    }
+    x.diasConStock = n; x.vd = n ? Math.max(0, v / n) : 0; x.dias = x.vd > 0 ? x.stock / x.vd : (x.stock > 0 ? Infinity : 0);
+    delete x.net; delete x.venta;
+  }
+  return S;
+}
+function calcAcciones() {
+  const cfg = acCfg(), key = JSON.stringify(cfg) + "|" + AC.gen + "|" + TZ.gen + "|" + JSON.stringify(AC.eq);
+  if (AC.calc && AC.calc.key === key) return AC.calc;
+  const S = acSkus(), fc = TZ.fc, hoy = ymdDe(AC.d.fecha) || fc;
+  const st = cod => S.get(+cod) || {cod: +cod, stock: 0, vd: 0, dias: 0, ing: 0, ultIng: 0, vtoMin: 0, diasConStock: 0};
+  const vig = AC.d.acc.filter(a => !a.cie || ymdDe(a.cie) >= hoy);
+  const mostrar = a => cfg.mp || !acAccMP(a);
+  const acciones = vig.filter(a => !a.mensual);
+  const porSku = new Map();
+  for (const a of acciones) for (const c of a.skus) { if (!porSku.has(c)) porSku.set(c, []); porSku.get(c).push(a); }
+  const grupoDe = new Map(); (AC.eq || []).forEach(g => g.c.forEach(c => grupoDe.set(c, g)));
+  const conv = (b, de, a) => { const u1 = acUb(de), u2 = acUb(a); return u1 > 0 && u2 > 0 ? b * u1 / u2 : b; };
+  const av = [], txtA = a => `${a.cod} · ${a.desc}`, fv = v => v ? fVto(v) : "–", fd = v => !isFinite(v) ? "sin venta" : nfB.format(Math.round(v * 10) / 10);
+  // 1) mover stock para que la acción pegue
+  const mov = new Map();
+  for (const a of acciones) { if (!mostrar(a) || !a.skus.length) continue; const sk = new Set(a.skus);
+    const gs = new Set(a.skus.map(c => grupoDe.get(c)).filter(Boolean));
+    for (const g of gs) { const dentro = g.c.filter(c => sk.has(c)), fuera = g.c.filter(c => !sk.has(c));
+      if (!dentro.length) continue;
+      const dest = dentro.slice().sort((x, y) => st(y).vd - st(x).vd)[0];
+      for (const o of fuera) { const so = st(o); if (so.stock < cfg.umb || (!cfg.mp && acEsMP(o))) continue;
+        const k = o + "|" + dest; if (!mov.has(k)) mov.set(k, {o, dest, acc: [], bul: conv(so.stock, o, dest)}); mov.get(k).acc.push(a); } } }
+  for (const {o, dest, acc, bul} of mov.values()) { const a = acc.slice().sort((x, y) => acPct(y) - acPct(x))[0], sd = st(dest);
+    av.push({t: 1, u: sd.stock < cfg.umb ? 0 : 1, acc: acc.map(txtA).join(" / "), pct: acPctTxt(a), vence: a.cie, orig: o, dest, bul,
+      det: `${acDesc(o)} tiene ${nfB.format(st(o).stock)} bultos y la acción toma ${acDesc(dest)} (${nfB.format(sd.stock)} bultos)` + (acUb(o) !== acUb(dest) && acUb(o) && acUb(dest) ? ` · convertido por unidades (${acUb(o)} → ${acUb(dest)} por bulto)` : ""), ord: -bul}); }
+  // 2) acción con poco stock o nada · 4) acción por vencer con stock
+  const resAcc = [];
+  for (const a of vig) {
+    const prod = a.skus.filter(c => TZ.conVto.has(c) || !S.size), stock = prod.reduce((x, c) => x + st(c).stock, 0), vd = prod.reduce((x, c) => x + st(c).vd, 0);
+    const dias = vd > 0 ? stock / vd : (stock > 0 ? Infinity : 0), rest = a.cie ? difDias(fc, ymdDe(a.cie)) + 1 : null;
+    resAcc.push({a, prod, stock, vd, dias, rest});
+    if (a.mensual || !mostrar(a) || a.vacia || !prod.length) continue;
+    if (stock <= 0 || dias < cfg.amar) av.push({t: 2, u: stock <= 0 || dias < cfg.rojo ? 0 : 1, acc: txtA(a), pct: acPctTxt(a), vence: a.cie, orig: null, dest: null, bul: stock,
+      det: stock <= 0 ? "Acción sin stock en ninguno de sus SKUs" : `${nfB.format(stock)} bultos · venta ${fd(vd)} por día · ${fd(dias)} días de stock`, ord: dias});
+    if (rest != null && rest >= 0 && rest <= cfg.venc && stock > 0) { const sobra = stock - vd * rest;
+      if (sobra >= cfg.umb) av.push({t: 4, u: rest <= 2 ? 0 : 1, acc: txtA(a), pct: acPctTxt(a), vence: a.cie, orig: null, dest: null, bul: sobra,
+        det: `Le ${rest === 1 ? "queda 1 día" : `quedan ${rest} días`} y hay ${fd(dias)} días de stock (${nfB.format(stock)} bultos a ${fd(vd)} por día): sobran unos ${nfB.format(Math.round(sobra))} bultos`, ord: rest}); }
+  }
+  // 3) stock o ingreso sin acción
+  for (const x of S.values()) {
+    if (x.stock < cfg.umb || porSku.has(x.cod) || (!cfg.mp && acEsMP(x.cod))) continue;
+    const g = grupoDe.get(x.cod), alt = g ? g.c.filter(c => c !== x.cod && porSku.has(c)) : [];
+    if (alt.length) { const d = alt[0], a = porSku.get(d).slice().sort((p, q) => acPct(q) - acPct(p))[0];
+      av.push({t: 3, u: 1, acc: txtA(a), pct: acPctTxt(a), vence: a.cie, orig: x.cod, dest: d, bul: conv(x.stock, x.cod, d), det: `Sin acción. Su equivalente ${acDesc(d)} sí tiene: moverlo`, ord: -x.stock}); }
+    else av.push({t: 3, u: 2, acc: "", pct: "", vence: "", orig: x.cod, dest: null, bul: x.stock, det: (x.ultIng ? `Último ingreso ${fYmd(x.ultIng)} · ` : "") + "sin acción ni equivalente con acción: pedir acción", ord: -x.stock});
+  }
+  // 5) dos códigos del mismo producto con stock: cuál sacar primero (FEFO)
+  for (const g of AC.eq || []) {
+    const con = g.c.map(st).filter(x => x.stock >= cfg.umb && x.vtoMin).sort((p, q) => p.vtoMin - q.vtoMin);
+    if (con.length < 2) continue;
+    const dPrim = difDias(fc, con[0].vtoMin);
+    av.push({t: 5, u: dPrim <= 60 ? 1 : 2, acc: g.n, pct: "", vence: "", orig: con[0].cod, dest: con[1].cod, bul: con[0].stock,
+      det: con.map((x, i) => `${i ? "después" : "primero"} ${x.cod} (${nfB.format(x.stock)} bultos, vence ${fv(x.vtoMin)})`).join(" · "), ord: dPrim}); }
+  av.sort((p, q) => p.u - q.u || p.t - q.t || p.ord - q.ord);
+  return (AC.calc = {key, S, av, resAcc, porSku, vig, mensual: vig.filter(a => a.mensual), st});
+}
+const AC_TIPOS = {1: ["Mover stock para que la acción pegue", "mm-rojo"], 2: ["Acción con poco stock o nada", "mm-nar"], 3: ["Stock sin acción", "mm-amar"], 4: ["Acción por vencer con stock", "mm-vio"], 5: ["Dos códigos con stock: FEFO", "mm-verde"]};
+const AC_URG = [["Urgente", "background:#fde4e4;color:#9b2c2c"], ["Atención", "background:#fff4d6;color:#7a5a00"], ["Info", "background:#eef2f7;color:#4a5568"]];
+let AC_EQ_EDIT = false;
+PAGINAS.acc = {t: "Ingresos & acciones", soloAdmin: true, sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarTraza() || !asegurarAcciones()) return el("div", {class: "card"}, "Cargando acciones, stock y ventas…");
+  if (TZ.error || AC.error) { p.append(el("div", {class: "card"}, TZ.error || AC.error)); return p; }
+  if (!AC.d) { p.append(el("div", {class: "card"}, "Todavía no hay acciones bajadas: las sube la corrida de la noche (o la opción “Depósito: acciones comerciales” de la bajada).")); return p; }
+  if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Falta la trazabilidad (stock por lote): se baja con la corrida de la noche.")); return p; }
+  const cfg = acCfg(), C = calcAcciones();
+  p.append(el("div", {class: "aviso-box", style: "margin:4px 0 10px"}, el("b", {}, "Solo sugiere: "), "los movimientos de stock los hace una persona en Chess. ",
+    `Acciones vigentes al ${fYmd(ymdDe(AC.d.fecha))} · stock de Casa central al ${fechaCorta(TZ.corte)} (el corte es cerca de las 19 h: puede tener descontadas las cargas del día siguiente y no incluir el próximo interplanta) · venta diaria de los últimos ${cfg.dias} días contando solo días con stock.`));
+  const num = (k, w = 60) => { const i = el("input", {class: "inp", type: "number", min: "0", step: "any", value: cfg[k], style: `width:${w}px;min-width:0`});
+    i.addEventListener("change", () => { ST.acCfg = {...(ST.acCfg || {}), [k]: +i.value || 0}; guardarEstado(); refrescar(); }); return i; };
+  const mp = el("input", {type: "checkbox"}); mp.checked = cfg.mp; mp.addEventListener("change", () => { ST.acCfg = {...(ST.acCfg || {}), mp: mp.checked}; guardarEstado(); refrescar(); });
+  p.append(el("div", {class: "ctrl", style: "margin:0 0 10px;flex-wrap:wrap;gap:10px"}, el("b", {class: "lb"}, "Avisar desde"), num("umb"), "bultos ·",
+    el("b", {class: "lb"}, "Por vencer:"), num("venc", 50), "días ·", el("b", {class: "lb"}, "Rojo menos de"), num("rojo", 50), "días de stock · amarillo menos de", num("amar", 50),
+    "· venta de los últimos", num("dias", 50), "días ·", el("label", {}, mp, " ver Marketplace")));
+  const tipoSel = ST.acTipo || 0;
+  p.append(el("div", {class: "tiles"}, ...Object.entries(AC_TIPOS).map(([k, [t, cls]]) => { const n = C.av.filter(a => a.t === +k).length, nu = C.av.filter(a => a.t === +k && a.u === 0).length;
+    const ti = tile(t, nf0.format(n), nu ? `${nu} urgentes` : "", cls); ti.style.cursor = "pointer"; if (+k === tipoSel) ti.style.outline = "2px solid #1f6feb";
+    ti.addEventListener("click", () => { ST.acTipo = +k === tipoSel ? 0 : +k; refrescar(); }); return ti; })));
+  const avs = C.av.filter(a => !tipoSel || a.t === tipoSel);
+  const filaX = a => [AC_TIPOS[a.t][0], AC_URG[a.u][0], a.acc, a.pct, a.vence ? fYmd(ymdDe(a.vence)) : "", a.orig ? `${a.orig} · ${acDesc(a.orig)}` : "", a.dest ? `${a.dest} · ${acDesc(a.dest)}` : "", Math.round(a.bul), a.det];
+  const cab = ["Aviso", "Urgencia", "Acción / grupo", "%", "Vence", "Código de origen", "Código de destino", "Bultos", "Detalle"];
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"},
+      el("b", {}, `${nf0.format(avs.length)} avisos${tipoSel ? " · " + AC_TIPOS[tipoSel][0] : ""}`, tipoSel ? el("span", {class: "mini"}, " (tocá la tarjeta otra vez para ver todos)") : ""),
+      el("button", {class: "btn", onclick: () => bajarExcel(`Avisos ingresos y acciones ${AC.d.fecha}`, [["Avisos", [cab, ...avs.map(filaX)]]])}, "Excel")),
+    tablaSimple(cab, avs.slice(0, 500).map(a => { const r = filaX(a); r[1] = el("span", {style: AC_URG[a.u][1] + ";padding:1px 6px;border-radius:4px;font-weight:600"}, r[1]); r[7] = nfB.format(r[7]); return r; }), 560),
+    avs.length > 500 ? el("div", {class: "nota"}, `Se muestran 500 de ${nf0.format(avs.length)}: el Excel trae todos.`) : ""));
+  // acción -> SKUs
+  const q = norm(ST.acQ || "");
+  const busc = el("input", {type: "search", placeholder: "buscar acción, código o descripción", value: ST.acQ || "", style: "width:300px;padding:6px 10px;border:1px solid #d5d9e0;border-radius:6px"});
+  let tm; busc.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { ST.acQ = busc.value; refrescar(); setTimeout(() => { const n = document.querySelector("input[type=search]"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 350); });
+  const resA = C.resAcc.filter(r => (cfg.mp || !acAccMP(r.a)) && (!q || norm(`${r.a.cod} ${r.a.desc} ${r.a.skus.join(" ")} ${r.a.skus.map(acDesc).join(" ")}`).includes(q)))
+    .sort((x, y) => (x.a.mensual - y.a.mensual) || (x.dias - y.dias));
+  const fd = v => !isFinite(v) ? "sin venta" : nfB.format(Math.round(v * 10) / 10);
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"}, el("b", {}, "Acción → SKUs"), busc),
+    el("div", {class: "nota"}, `${C.vig.length} acciones vigentes · ${C.mensual.length} tipo pedido mensual (van al final y no cuentan para los avisos) · ${C.vig.filter(a => a.vacia).length} sin artículos activos.`),
+    tablaSimple(["Acción", "%", "Vence", "SKUs (stock en bultos)", "Stock", "Venta/día", "Días de stock"], resA.slice(0, 300).map(r => [`${r.a.cod} · ${r.a.desc}` + (r.a.mensual ? " (pedido mensual)" : ""),
+      acPctTxt(r.a), r.a.cie ? fYmd(ymdDe(r.a.cie)) : "",
+      r.a.vacia ? el("span", {class: "nota"}, "sin artículos activos" + (r.a.regla ? ": " + r.a.regla : "")) : el("span", {}, r.a.skus.slice(0, 8).map(c => `${c} ${acDesc(c).slice(0, 26)} (${nfB.format(C.st(c).stock)})`).join(" · ") + (r.a.skus.length > 8 ? ` … +${r.a.skus.length - 8}` : "")),
+      nfB.format(r.stock), fd(r.vd), el("span", {style: r.vd > 0 || r.stock <= 0 ? (r.stock <= 0 || r.dias < cfg.rojo ? "color:#9b2c2c;font-weight:600" : r.dias < cfg.amar ? "color:#7a5a00;font-weight:600" : "") : ""}, r.stock <= 0 ? "0" : fd(r.dias))]), 460)));
+  // SKU -> acciones
+  const skus = [...C.S.values()].filter(x => (x.stock > 0 || x.ing > 0) && (cfg.mp || !acEsMP(x.cod)) && (!q || norm(`${x.cod} ${acDesc(x.cod)}`).includes(q))).sort((a, b) => b.stock - a.stock);
+  p.append(el("div", {class: "card"}, el("b", {}, "SKU → acciones"), el("div", {class: "nota"}, "Artículos con stock o con ingresos en el período (Casa central). Mismo buscador que arriba."),
+    tablaSimple(["SKU", "Stock", `Ingresos ${cfg.dias} días`, "Último ingreso", "Venta/día", "Días de stock", "Vence (lote más próximo)", "Acciones"], skus.slice(0, 400).map(x => [`${x.cod} · ${acDesc(x.cod)}`,
+      nfB.format(x.stock), nfB.format(x.ing), x.ultIng ? fYmd(x.ultIng) : "", fd(x.vd), x.stock <= 0 ? "0" : fd(x.dias), x.vtoMin ? fVto(x.vtoMin) : "",
+      (C.porSku.get(x.cod) || []).map(a => `${a.cod} ${a.desc} (${acPctTxt(a)})`).join(" · ") || el("span", {class: "nota"}, "sin acción")]), 460)));
+  // equivalencias
+  const eqCard = el("div", {class: "card"}, el("div", {style: "display:flex;justify-content:space-between;align-items:center"}, el("b", {}, "Equivalencias (mismo producto, distinto código)"),
+    D.esAdmin && !AC_EQ_EDIT ? el("button", {class: "btn", onclick: () => { AC_EQ_EDIT = true; refrescar(); }}, "✎ Editar") : ""),
+    el("div", {class: "nota"}, "Se usan para los avisos de mover stock, stock sin acción y FEFO. Packs distintos (X12 / X6, 4X6 / X6) se convierten por unidades. " +
+      (AC.eqPor ? `Última edición: ${AC.eqPor.split("@")[0]} · ${fechaCorta(String(AC.eqFecha).slice(0, 10))}` : "Todavía es la lista inicial armada por descripción: hay que validarla.") + " Ojo: Andes Origen Rubia ORO (31354) NO es equivalente a Andes Origen Rubia."));
+  if (AC_EQ_EDIT && D.esAdmin) {
+    const ta = el("textarea", {class: "inp", rows: "18", style: "width:100%;margin:8px 0;font:12px/1.45 monospace"}); ta.value = acEqTxt(AC.eq || []);
+    eqCard.append(el("div", {class: "nota"}, "Una línea por producto: nombre, dos puntos y los códigos separados por coma. Ej.: Corona 710: 20433, 31116"), ta,
+      el("div", {style: "display:flex;gap:6px"}, el("button", {class: "btn prim", onclick: async () => { const l = acParseEq(ta.value);
+          if (await guardarCfg("acc_equiv", {l}, `Equivalencias guardadas (${l.length} productos).`)) { AC.eq = l; AC.eqPor = FB?.a?.currentUser?.email || ""; AC.eqFecha = new Date().toISOString(); AC_EQ_EDIT = false; AC.calc = null; refrescar(); } }}, "Guardar"),
+        el("button", {class: "btn", onclick: () => { ta.value = AC_EQUIV_INI; }}, "Volver a la lista inicial"),
+        el("button", {class: "btn", onclick: () => { AC_EQ_EDIT = false; refrescar(); }}, "Cancelar")));
+  } else eqCard.append(tablaSimple(["Producto", "Códigos (stock en bultos · unid. por bulto)"], (AC.eq || []).map(g => [g.n, g.c.map(c => `${c} ${acDesc(c).slice(0, 28)} (${nfB.format(C.st(c).stock)} · ${acUb(c) || "?"})`).join(" · ")]), 360));
+  p.append(eqCard);
+  return p;
+}};
+
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Ingresos & acciones", ks: ["acc"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
