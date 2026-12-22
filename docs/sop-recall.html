@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SOP-ALM-3.2 · Procedimiento de trazabilidad y recall · Logística Total SRL</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;color:#1f2328;max-width:880px;margin:24px auto;padding:0 18px;font-size:14px;line-height:1.5}
+h1{color:#1f4e78;font-size:20px;margin:22px 0 6px}h2{font-size:16px;color:#2f3b4c;margin:16px 0 6px}
+p:first-of-type strong{font-size:24px}
+table{border-collapse:collapse;width:100%;margin:8px 0 12px;font-size:13px}th,td{border:1px solid #b7bec8;padding:5px 7px;vertical-align:top;text-align:left}
+th{background:#1f4e78;color:#fff}ul,ol{padding-left:22px}li{margin:3px 0}
+.bar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px}.bar button{font:inherit;padding:6px 12px;border:1px solid #1f4e78;background:#1f4e78;color:#fff;border-radius:6px;cursor:pointer}
+.tit{color:#1f4e78;font-size:24px;font-weight:700;margin:4px 0}
+@media print{.bar{display:none}body{margin:0;max-width:none}}
+</style></head><body>
+<div class="bar"><button onclick="print()">Imprimir / guardar PDF</button></div>
+<div class="tit">Procedimiento de trazabilidad y recall de producto</div>
+<p>SOP-ALM-3.2 · Logística Total SRL · Casa Central (Neuquén) · Versión
+1 · 22/12/2026</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th><strong>Elaboró</strong></th>
+<th><strong>Revisó</strong></th>
+<th><strong>Aprobó</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><p>Ivo Jorgevich</p>
+<p>Supervisor de Procesos de Depósito</p></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h1 id="objetivo">1. Objetivo</h1>
+<p>Ubicar en el menor tiempo posible un lote de producto que haya que
+retirar del mercado (recall) o investigar: cuánto queda en el depósito,
+a qué clientes se entregó y cuánto está en la calle, para bloquearlo,
+avisar y retirarlo. También define cómo se hace el simulacro periódico
+que pide el DPO (Almacén 3.2, R3.2.1 y R3.2.3).</p>
+<h1 id="alcance">2. Alcance</h1>
+<ul>
+<li><p>Producto terminado de Casa Central (depósito 1) que lleva lote
+(fecha de vencimiento en Chess). Los envases, paletas y material POP no
+llevan lote y quedan fuera.</p></li>
+<li><p>Recall real (aviso de Quilmes / AB InBev, reclamo de calidad o
+detección interna) y simulacro.</p></li>
+</ul>
+<h1 id="responsables">3. Responsables</h1>
+<table>
+<colgroup>
+<col style="width: 26%" />
+<col style="width: 35%" />
+<col style="width: 37%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th><strong>Rol</strong></th>
+<th><strong>Quién</strong></th>
+<th><strong>Qué hace</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Responsable de recall</td>
+<td><p>Supervisor de Procesos de Depósito (Ivo Jorgevich)</p>
+<p>Suplente: Darian Jorgevich</p></td>
+<td>Coordina, arma la lista en el tablero, lleva la planilla y hace el
+informe.</td>
+</tr>
+<tr class="even">
+<td>Supervisor de turno + verificadores</td>
+<td>Depósito (Belén Cerati, Karina Krahulec, verificadores)</td>
+<td>Ubican, cuentan, separan y bloquean el stock del lote.</td>
+</tr>
+<tr class="odd">
+<td>Logística / ruteo y reparto</td>
+<td>Jefe de logística, choferes</td>
+<td>Frenan entregas en curso y hacen los retiros.</td>
+</tr>
+<tr class="even">
+<td>Ventas</td>
+<td>Supervisores de ventas y vendedores</td>
+<td>Avisan a los clientes y coordinan el retiro.</td>
+</tr>
+<tr class="odd">
+<td>Administración</td>
+<td>Facturación / Chess</td>
+<td>Comprobantes de retiro y movimientos en Chess.</td>
+</tr>
+</tbody>
+</table>
+<h1 id="definiciones">4. Definiciones</h1>
+<ul>
+<li><p><strong>Lote:</strong> en Chess, el lote es la fecha de
+vencimiento del artículo (panel Lotes - Frescura).</p></li>
+<li><p><strong>Tablero Depósito → 3.2 Trazabilidad:</strong> toma cada
+noche el Kardex por lote de Casa Central y el reporte de repartos
+detallado de Chess (solo lectura). Arma el camino remito de ingreso →
+lote → carga → cliente.</p></li>
+<li><p><strong>Lote teórico:</strong> Chess asigna el vto a cada carga
+automáticamente (el más viejo según sus saldos). No es necesariamente el
+pallet que salió del piso.</p></li>
+<li><p><strong>Ventana de lote:</strong> por eso el recall no usa solo
+el lote de la factura. Toma todos los clientes que recibieron ese
+artículo mientras el lote estuvo activo en el depósito: desde su remito
+de ingreso hasta la última carga que Chess le asignó, más un margen (15
+días por defecto). En cada cliente figura "Seguro" (había un solo lote
+activo) o "Posible (1 de N)".</p></li>
+<li><p><strong>Producto bloqueado:</strong> depósito 6 de Chess, donde
+se pasa el stock retenido.</p></li>
+</ul>
+<h1 id="procedimiento-paso-a-paso">5. Procedimiento paso a paso</h1>
+<p>Los tiempos son objetivos internos, contados desde el aviso (hora 0).
+Cada paso se registra en la hoja 2 de la planilla.</p>
+<table>
+<colgroup>
+<col style="width: 4%" />
+<col style="width: 19%" />
+<col style="width: 17%" />
+<col style="width: 48%" />
+<col style="width: 10%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th><strong>#</strong></th>
+<th><strong>Paso</strong></th>
+<th><strong>Responsable</strong></th>
+<th><strong>Cómo se hace</strong></th>
+<th><strong>Objetivo</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>Recibir el aviso y abrir el registro</td>
+<td>Responsable de recall</td>
+<td>Anotar fecha y hora del aviso (hora 0), quién lo da, producto, lote
+(vto o lote impreso de planta) y motivo. Abrir la Planilla de simulacro
+/ recall y completar la hoja 1.</td>
+<td>15 min</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Identificar artículo y lote en Chess</td>
+<td>Responsable de recall</td>
+<td>Tablero Depósito → 3.2 Trazabilidad → Por artículo y lote: buscar el
+código, elegir el vto. Si el aviso trae el remito de Quilmes, usar Por
+remito (recall). Anotar remito(s) de ingreso y bultos ingresados.</td>
+<td>15 min</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Bloquear el stock del depósito</td>
+<td>Supervisor de turno + verificador</td>
+<td>Ver el stock del lote en el tablero, ubicar físicamente los
+pallets/canchas de ese artículo y vto, separarlos e identificarlos con
+cartel "BLOQUEADO – RECALL". Contar los bultos y pasar el stock a
+Producto bloqueado (depósito 6) en Chess con el motivo. Anotar contado
+vs Chess.</td>
+<td>60 min</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Armar la lista de clientes</td>
+<td>Responsable de recall</td>
+<td>En el lote elegido: botón "Descargar lista de posibles (CSV)"
+(ventana de lote, margen 15 días). Pegarla en la hoja 4 de la planilla.
+La lista "según Chess" se usa solo como referencia.</td>
+<td>30 min</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>Frenar lo que está en la calle</td>
+<td>Logística / ruteo</td>
+<td>Revisar las cargas del día con ese artículo (estado de la entrega en
+la lista). Avisar a los choferes para que no entreguen ese producto y lo
+devuelvan al depósito.</td>
+<td>30 min</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Avisar a los clientes</td>
+<td>Ventas (supervisores)</td>
+<td>Contactar primero a los clientes marcados como "Seguro" y después a
+los "Posible". Anotar en la hoja 4 fecha/hora de contacto y bultos a
+retirar.</td>
+<td>4 h</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Retirar el producto</td>
+<td>Logística / reparto</td>
+<td>Armar la ruta de retiro, retirar con comprobante y reingresar al
+depósito como devolución a Producto bloqueado (depósito 6), separado y
+rotulado.</td>
+<td>48 h</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>Conciliar (balance de masa)</td>
+<td>Responsable de recall</td>
+<td>Completar la hoja 3: bultos ingresados = stock en depósito +
+entregado a clientes + en tránsito + otros (mermas/PRI). Calcular el %
+ubicado y el % recuperado.</td>
+<td>Al cierre</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>Cerrar e informar</td>
+<td>Responsable de recall</td>
+<td>Informe a la zona/BU con tiempos, % ubicado y recuperado, destino
+del producto (devolución a planta o destrucción) y acciones de mejora
+(PDA). Guardar planilla, CSV e informe.</td>
+<td>Al cierre</td>
+</tr>
+</tbody>
+</table>
+<h2 id="cómo-sacar-la-lista-desde-el-tablero">Cómo sacar la lista desde
+el tablero</h2>
+<ol type="1">
+<li><p>Entrar a https://logisticaperticone-lt.github.io/TableroDeposito/
+con la cuenta de Google habilitada.</p></li>
+<li><p>Pestaña 3.2 Trazabilidad → "Por artículo y lote" → buscar el
+código o la descripción → "ver camino" en el vto del aviso. Si se conoce
+el remito de Quilmes: "Por remito (recall)".</p></li>
+<li><p>Revisar la ventana del lote (fechas desde y hasta) y el margen
+elegido arriba (15 días por defecto; si hay dudas de FEFO, subir a
+30).</p></li>
+<li><p>Tocar "Descargar lista de posibles (CSV)" y pegar el contenido en
+la hoja 4 de la planilla. Trae carga, fecha, transporte, chofer,
+patente, cliente, comprobante, bultos, lotes activos, certeza y estado
+de la entrega.</p></li>
+<li><p>Para el stock en el depósito: el mismo lote muestra el saldo en
+Chess. Siempre se confirma con conteo físico (paso 3).</p></li>
+</ol>
+<h1 id="simulacro">6. Simulacro</h1>
+<ul>
+<li><p>Frecuencia: al menos uno por semestre, y cada vez que cambie el
+sistema (por ejemplo, al implementar LoToWarehouse).</p></li>
+<li><p>Se elige un lote real ingresado en los últimos 30 a 60 días, de
+un SKU de alta rotación, sin avisar al equipo. Se hacen los pasos 1 a 5
+y 8 completos. Los pasos 6 y 7 se simulan: se identifica a quién avisar
+y cómo retirar, sin contactar al cliente.</p></li>
+<li><p>Se registra todo en la Planilla de simulacro. Resultado esperado:
+lista de clientes y stock bloqueado en menos de 2 horas, y 100% de los
+bultos ingresados explicados en el balance de masa.</p></li>
+<li><p>Los desvíos se cargan como plan de acción (PDA) en el seguimiento
+DPO.</p></li>
+</ul>
+<h1 id="limitaciones-actuales-y-mejora-prevista">7. Limitaciones
+actuales y mejora prevista</h1>
+<p>Hoy no hay WMS. Chess no registra qué pallet ni qué posición sale en
+cada carga, y los saldos por lote tienen diferencias históricas (ver
+"Lotes a corregir" en el tablero). Por eso la lista de recall es por
+ventana y puede ser más larga que la real, pero no deja afuera a nadie
+que pudo recibir el lote. Mejoras previstas: ajustar los lotes negativos
+en Chess, un lote por cancha con FEFO físico, verificación semanal por
+muestreo (vto real contra Chess) y LoToWarehouse para registrar el lote
+por posición y por carga.</p>
+<h1 id="registros">8. Registros</h1>
+<ul>
+<li><p>Planilla de simulacro / recall completa (las 5 hojas), CSV de la
+lista e informe de cierre.</p></li>
+<li><p>Se guardan en la carpeta de DPO Almacén 3.2 y se cargan como
+evidencia en el seguimiento DPO.</p></li>
+</ul>
+<h1 id="control-de-cambios">9. Control de cambios</h1>
+<table>
+<colgroup>
+<col style="width: 11%" />
+<col style="width: 15%" />
+<col style="width: 55%" />
+<col style="width: 17%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th><strong>Versión</strong></th>
+<th><strong>Fecha</strong></th>
+<th><strong>Cambio</strong></th>
+<th><strong>Autor</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>22/12/2026</td>
+<td>Versión inicial, basada en la pestaña 3.2 Trazabilidad del Tablero
+Depósito.</td>
+<td>Ivo Jorgevich</td>
+</tr>
+</tbody>
+</table>
+
+<p style="color:#6b7280;font-size:12px;margin-top:24px">Logística Total SRL · SOP Recall y trazabilidad (DPO Almacén 3.2) · v1 · 22/12/2026</p>
+</body></html>
