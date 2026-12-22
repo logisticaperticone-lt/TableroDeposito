@@ -3560,6 +3560,7 @@ async function cargarAcciones() {
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(n, e.message); return null; } };
   const meta = await get(COL_DEP, "ac_meta");
   const eq = await get(COL_CFG, "acc_equiv");
+  AC.pedido = (await get(COL_CFG, "pedido_acciones")) || {};
   AC.eq = eq && Array.isArray(eq.l) ? eq.l : acParseEq(AC_EQUIV_INI);
   AC.eqPor = eq ? eq.por || "" : ""; AC.eqFecha = eq ? eq.actualizado || "" : "";
   if (!meta || !meta.ultimo) { AC.d = null; AC.listo = true; return; }
@@ -3682,10 +3683,43 @@ function calcAcciones() {
 }
 const AC_TIPOS = {1: ["Mover stock para que la acción pegue", "mm-rojo"], 2: ["Acción con poco stock o nada", "mm-nar"], 3: ["Stock sin acción", "mm-amar"], 4: ["Acción por vencer con stock", "mm-vio"], 5: ["Dos códigos con stock: FEFO", "mm-verde"]};
 const AC_URG = [["Urgente", "background:#fde4e4;color:#9b2c2c"], ["Atención", "background:#fff4d6;color:#7a5a00"], ["Info", "background:#eef2f7;color:#4a5568"]];
-let AC_EQ_EDIT = false;
+let AC_EQ_EDIT = false, AC_TIMER = null;
+// botón "Actualizar": deja deposito_config/pedido_acciones = pendiente; la próxima corrida automática del día (cada ~30 min de 8 a 15 h
+// de lunes a viernes, hasta las 13 h los sábados) rebaja el stock del mes y las acciones. Mientras tanto la pestaña mira el pedido cada minuto
+// y, cuando termina, vuelve a leer los datos sola.
+function vigilarPedidoAcc() {
+  if (AC_TIMER || !["pendiente", "corriendo"].includes(AC.pedido?.estado)) return;
+  AC_TIMER = setTimeout(async () => {
+    AC_TIMER = null;
+    try {
+      const p = (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, "pedido_acciones"))).data() || {};
+      const antes = AC.pedido?.estado; AC.pedido = p;
+      if (p.estado === "hecho" && antes !== "hecho") {
+        Object.assign(TZ, {listo: false, cargando: null, error: null, cal: null, lotIdx: null});
+        Object.assign(AC, {listo: false, cargando: null, error: null, calc: null});
+        mostrarAviso("Stock y acciones actualizados desde Chess.", "ok");
+      }
+    } catch (e) { console.warn("pedido_acciones", e.message); }
+    if (ST.pag === "acc") refrescar();
+  }, 60000);
+}
+function barraActualizarAcc() {
+  const p = AC.pedido || {}, est = p.estado || "", hora = t => t ? fLocal(t) : "";
+  const txt = est === "pendiente" ? `⏳ Pedido enviado ${hora(p.actualizado)}${p.por ? " por " + p.por.split("@")[0] : ""}: se actualiza en la próxima corrida automática (cada ~30 min de 8 a 15 h, sábados hasta las 13 h).`
+    : est === "corriendo" ? `🔄 Bajando de Chess (empezó ${hora(p.inicio)}): stock del mes y acciones. Tarda unos minutos; la página se refresca sola.`
+    : est === "hecho" ? `✅ Última actualización pedida: terminó ${hora(p.fin)}.`
+    : est === "error" ? `⚠ La última actualización falló (${hora(p.fin)}): ${p.error || ""}` : "";
+  vigilarPedidoAcc();
+  const btn = D.esAdmin ? el("button", {class: "btn prim", disabled: ["pendiente", "corriendo"].includes(est) || null, title: "Rebaja de Chess el stock de Casa central del mes y las acciones vigentes (solo lectura)",
+    onclick: async () => { if (await guardarCfg("pedido_acciones", {estado: "pendiente"}, "Pedido enviado: se actualiza en la próxima corrida automática.")) {
+      AC.pedido = {estado: "pendiente", actualizado: new Date().toISOString(), por: FB?.a?.currentUser?.email || ""}; refrescar(); } }}, "🔄 Actualizar stock y acciones")
+    : el("span", {class: "nota", style: "margin:0"}, "Para actualizar antes de la noche, un admin toca “Actualizar stock y acciones”.");
+  return el("div", {class: "ctrl", style: "margin:0 0 10px;gap:10px;flex-wrap:wrap;align-items:center"}, btn,
+    el("span", {class: "nota", style: "margin:0"}, txt || "Usalo después de cargar los interplantas: vuelve a bajar el stock y las acciones sin esperar a la noche."));
+}
 function ayudaAcc() {
   const it = [["Qué es", "Cruza las acciones comerciales vigentes de Chess con el stock, los ingresos y la venta de Casa Central, y avisa qué hacer. Solo sugiere: los movimientos de stock en Chess los hace una persona."],
-    ["Cuándo se actualiza", "Todas las noches (menos los sábados), después de las 19 h. Arriba figuran dos fechas: la de las acciones y la del stock. El stock se corta cerca de las 19 h: puede tener descontadas las cargas del día siguiente y no incluir el próximo interplanta."],
+    ["Cuándo se actualiza", "Todas las noches (menos los sábados), después de las 19 h. Durante el día, después de cargar los interplantas, un admin puede tocar “Actualizar stock y acciones”: se baja en la próxima corrida automática (cada ~30 min de 8 a 15 h, sábados hasta las 13 h) y la página se refresca sola. Arriba figuran dos fechas: la de las acciones y la del stock. El stock se corta cerca de las 19 h: puede tener descontadas las cargas del día siguiente y no incluir el próximo interplanta."],
     ["Qué mirar todos los días", "Las tarjetas de arriba: cuántos avisos hay de cada tipo. Si tocás una, la tabla muestra solo ese tipo (tocala de nuevo para ver todos). La tabla de avisos está ordenada por urgencia (Urgente, Atención, Info) y se baja con el botón Excel."],
     ["Mover stock para que la acción pegue", "El stock está en un código que la acción no toma y existe otro código del mismo producto que sí. Dice de qué código a cuál mover y cuántos bultos (si los packs son distintos, ya está convertido por unidades)."],
     ["Acción con poco stock o nada", "Menos de 3 días de stock (amarillo) o menos de 1 día / sin stock (rojo). Avisar para pedir reposición."],
@@ -3707,6 +3741,7 @@ PAGINAS.acc = {t: "Ingresos & acciones", sinFiltros: true, r() {
   if (!AC.d) { p.append(el("div", {class: "card"}, "Todavía no hay acciones bajadas: las sube la corrida de la noche (o la opción “Depósito: acciones comerciales” de la bajada).")); return p; }
   if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Falta la trazabilidad (stock por lote): se baja con la corrida de la noche.")); return p; }
   const cfg = acCfg(), C = calcAcciones();
+  p.append(barraActualizarAcc());
   p.append(el("div", {class: "aviso-box", style: "margin:4px 0 10px"}, el("b", {}, "Solo sugiere: "), "los movimientos de stock los hace una persona en Chess. ",
     `Acciones vigentes al ${fYmd(ymdDe(AC.d.fecha))} · stock de Casa central al ${fechaCorta(TZ.corte)} (el corte es cerca de las 19 h: puede tener descontadas las cargas del día siguiente y no incluir el próximo interplanta) · venta diaria de los últimos ${cfg.dias} días contando solo días con stock.`));
   const num = (k, w = 60) => { const i = el("input", {class: "inp", type: "number", min: "0", step: "any", value: cfg[k], style: `width:${w}px;min-width:0`});
