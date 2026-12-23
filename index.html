@@ -4089,8 +4089,9 @@ const pdCfg = () => PD.cfg || pdCfgBase();
 async function cargarPedidos() {
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(n, e.message); return null; } };
-  const [pend, cfg] = await Promise.all([get(COL_DEP, "pend"), get(COL_CFG, "pedidos_cfg")]);
+  const [pend, cfg, stk] = await Promise.all([get(COL_DEP, "pend"), get(COL_CFG, "pedidos_cfg"), get(COL_CFG, "stock_chess")]);
   PD.pend = pend; const b = pdCfgBase();
+  try { PD.stk = stk?.a ? {...stk, a: typeof stk.a === "string" ? JSON.parse(stk.a) : stk.a} : null; } catch (e) { PD.stk = null; }
   PD.cfg = cfg ? {cat: {...b.cat, ...(cfg.cat || {})}, pol: cfg.pol ? Object.fromEntries(Object.entries(cfg.pol).map(([k, v]) => [+k, +v])) : b.pol,
     nop: Array.isArray(cfg.nop) ? cfg.nop.map(Number) : b.nop, redondeo: cfg.redondeo ?? b.redondeo, diasPlan: cfg.diasPlan ?? b.diasPlan, por: cfg.por || "", actualizado: cfg.actualizado || ""} : null;
   PD.listo = true;
@@ -4121,6 +4122,41 @@ function pdVd(vta, cod, n) {
   const x = vta.sku.get(cod), ds = vta.dias.slice(0, n); let t = 0, s = 0;
   if (x) for (const d of ds) { const v = x.get(d); if (v) { t += v[0]; s += v[1]; } }
   const k = ds.length || 1; return {t: t / k, s: s / k, m: (t - s) / k};
+}
+// Stock: reporte "stock disponible" de Chess escritorio (físico + pendiente al momento de bajarlo) que sube un admin,
+// o, si no hay o es más viejo que el Kardex, el Kardex de la noche + los pedidos pendientes que baja el workflow.
+const pdStkNuevo = () => !!PD.stk?.generado && Date.parse(PD.stk.generado) > (Date.parse(TZ.gen) || 0);
+const pdUsaChess = () => !!PD.stk && (ST.pdFuente === "chess" || (ST.pdFuente !== "kardex" && pdStkNuevo()));
+let PD_XLSX = null;
+const pdXlsx = () => PD_XLSX || (PD_XLSX = new Promise((ok, ko) => {
+  if (window.XLSX) return ok(window.XLSX);
+  const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+  sc.onload = () => ok(window.XLSX); sc.onerror = () => { PD_XLSX = null; ko(new Error("no se pudo cargar el lector de Excel")); }; document.head.append(sc); }));
+async function pdCargarStock(file) {
+  try {
+    const X = await pdXlsx(), wb = X.read(await file.arrayBuffer(), {type: "array"});
+    const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ""});
+    const hi = rows.findIndex(r => r.some(c => /STOCK FISICO/.test(norm(c))));
+    if (hi < 0) throw new Error("no encontré la columna “Stock físico”: ¿es el reporte de stock disponible de Chess?");
+    const H = rows[hi].map(norm), iC = H.findIndex(h => h === "ARTICULO"), iF = H.findIndex(h => /STOCK FISICO/.test(h)), iP = H.findIndex(h => /^PENDIENTE/.test(h));
+    if (iC < 0 || iP < 0) throw new Error("faltan las columnas “Artículo” o “Pendiente”");
+    const num = v => typeof v === "number" ? v : parseNum(v), a = {}; let n = 0;
+    for (const r of rows.slice(hi + 1)) { const c = parseInt(r[iC]); if (!c) continue; n++; const f = num(r[iF]), p = num(r[iP]); if (f || p) a[c] = [Math.round(f * 1000) / 1000, Math.round(p * 1000) / 1000]; }
+    if (n < 50) throw new Error("el archivo tiene muy pocos artículos");
+    const datos = {a: JSON.stringify(a), generado: new Date().toISOString(), archivo: file.name, skus: n};
+    if (await guardarCfg("stock_chess", datos, `Stock de Chess cargado: ${nf0.format(n)} artículos.`)) { PD.stk = {...datos, a, por: FB?.a?.currentUser?.email || ""}; ST.pdFuente = null; refrescar(); }
+  } catch (e) { mostrarAviso("No se pudo leer el archivo: " + e.message, "err"); }
+}
+function pdBarraStock() {
+  const s = PD.stk, usa = pdUsaChess(), inp = el("input", {type: "file", accept: ".xlsx,.xls", style: "display:none", onchange: e => { const f = e.target.files[0]; if (f) pdCargarStock(f); e.target.value = ""; }});
+  const kTxt = `Kardex al ${TZ.corte ? fYmd(+TZ.corte.replace(/\D/g, "").slice(0, 8)) : "–"} + pendientes ${PD.pend ? fLocal(PD.pend.generado) : "–"}`;
+  return el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"},
+    el("b", {class: "lb"}, "Stock disponible desde"),
+    s ? seg([["auto", "El más nuevo"], ["chess", "Reporte de Chess"], ["kardex", "Kardex + pendientes"]], ST.pdFuente || "auto", v => { ST.pdFuente = v === "auto" ? null : v; }) : null,
+    el("span", {class: "nota", style: "margin:0"}, usa ? `Usando el reporte “stock disponible” de Chess cargado ${fLocal(s.generado)}${s.por ? " por " + s.por.split("@")[0] : ""}.`
+      : `Usando ${kTxt}.` + (s ? ` (Hay un reporte de Chess del ${fLocal(s.generado)}, más viejo que el Kardex.)` : "")),
+    el("span", {style: "flex:1"}),
+    D.esAdmin ? el("button", {class: "btn", title: "Chess escritorio → reporte de stock disponible (Artículo, Stock físico, Pendiente, Stock disponible) → guardalo en Excel y subilo acá", onclick: () => inp.click()}, "📥 Subir stock disponible de Chess (Excel)") : null, inp);
 }
 // Grabado y tránsito, de la planilla ABASTECIMIENTO 2026 (columnas Estado y Observaciones):
 //  tránsito = Estado FACTURADO / DESPACHADA (ya salió de planta) sin control de llegada (Observaciones vacía), conciliado con los REMITO de Chess
@@ -4153,14 +4189,15 @@ function pdAbas(cfg) {
 const PD_EST = {q: ["Quiebre", "#d64545"], p: ["Pedir", "#e08a00"], ok: ["En política", "#2fae6b"], s: ["Sobrestock", "#5b8def"], nv: ["Sin venta", "#9aa3ae"]};
 const PD_SIM = {};   // simulación "si pido X": bultos por SKU (no se guarda)
 function pdCalcular() {
-  const cfg = pdCfg(), n = ST.pdN || 15, base = ST.pdBase || "t", vta = pdVentas(), ab = pdAbas(cfg), pend = PD.pend?.a || {}, nop = new Set(cfg.nop);
+  const cfg = pdCfg(), n = ST.pdN || 15, base = ST.pdBase || "t", vta = pdVentas(), ab = pdAbas(cfg), pend = PD.pend?.a || {}, nop = new Set(cfg.nop), stk = pdUsaChess() ? PD.stk.a : null;
   const cods = new Set([...vta.sku.keys()].filter(c => TZ.conVto.has(c) || pdArt(c)));
   for (const [c, vs] of Object.entries(TZ.fin)) if (TZ.conVto.has(+c) && Object.values(vs).some(v => v[0] > 0)) cods.add(+c);
   for (const c of ab.keys()) cods.add(c);
+  if (stk) for (const [c, v] of Object.entries(stk)) if (v[0] > 0 && (TZ.conVto.has(+c) || vta.sku.has(+c))) cods.add(+c);
   const filas = [];
   for (const cod of cods) {
     if (!TZ.conVto.has(cod) && !pdArt(cod)) continue;
-    const a = pdArt(cod), fis = Object.values(TZ.fin[cod] || {}).reduce((s, v) => s + (v[0] || 0), 0), pe = +pend[cod] || 0, disp = fis - pe;
+    const a = pdArt(cod), fis = stk ? (stk[cod]?.[0] || 0) : Object.values(TZ.fin[cod] || {}).reduce((s, v) => s + (v[0] || 0), 0), pe = stk ? (stk[cod]?.[1] || 0) : +pend[cod] || 0, disp = fis - pe;
     const v = pdVd(vta, cod, n), v7 = pdVd(vta, cod, 7), v30 = pdVd(vta, cod, 30), vd = v[base] || 0;
     const x = ab.get(cod) || {grab: 0, trans: 0, porDesp: 0, transPl: 0, envDesde: 0, ing: 0, desde: 0, filas: []};
     const cat = pdCategoria(cod), pol = cfg.pol[cod] ?? cfg.cat[cat] ?? 8, bxp = a?.bxpChess || 0;
@@ -4210,7 +4247,7 @@ function pdTabla(filas, vta) {
   const th = ([k, t]) => noOrd.has(k) ? el("th", {style: "white-space:nowrap" + (k === "sim" || k === "simD" ? ";background:#2b4a7a" : "")}, t)
     : el("th", {style: (k === "cod" || k === "desc" ? "text-align:left;" : "") + "cursor:pointer;white-space:nowrap", title: "Ordenar",
       onclick: () => { if (ST.pdOrd === k) ST.pdDir = -(ST.pdDir || -1); else { ST.pdOrd = k; ST.pdDir = k === "desc" || k === "cod" ? 1 : -1; } refrescar(); }}, t + (ord === k ? (dir > 0 ? " ▲" : " ▼") : ""));
-  const tipStock = f => `Físico ${pdN0(f.fis)} − pendiente ${pdN0(f.pe)} = ${pdN0(f.disp)} bultos`;
+  const tipStock = f => `${pdUsaChess() ? "Reporte de Chess" : "Kardex + pendientes"}: físico ${pdN0(f.fis)} − pendiente ${pdN0(f.pe)} = ${pdN0(f.disp)} bultos`;
   const tipTrans = f => f.transPl ? `Enviados por planta sin control de llegada en la planilla: ${pdN0(f.transPl)} bultos\nTodo lo enviado desde el ${fYmd(f.desde)}: ${pdN0(f.envDesde)} · entró por remito en Chess desde esa fecha: ${pdN0(f.ing)}\nTránsito = lo menor entre ${pdN0(f.transPl)} y ${pdN0(f.envDesde)} − ${pdN0(f.ing)}` : "";
   const tipGrab = f => f.grab ? `Tránsito ${pdN0(f.trans)} + por despachar (Estado FACTURACIÓN) ${pdN0(f.porDesp)} = ${pdN0(f.grab)} bultos` : "";
   const colDias = (d, pol) => d == null ? "" : d < pol * 0.8 ? "#d64545" : d > pol * 2 ? "#5b8def" : "#2fae6b";
@@ -4314,7 +4351,7 @@ function pdFiltros(filas) {
 }
 const PD_AYUDA = [["Qué hace", "Lo mismo que la columna V (“PALLETS”) de la planilla de abastecimiento: cuántos pallets pedir para que cada SKU llegue a su política de stock, con datos de Chess y de la planilla ABASTECIMIENTO 2026."],
   ["Cuenta", "Necesario = venta por día × política (días). Pedir = necesario − (stock disponible + grabado). El grabado ya incluye el tránsito, así que no se cuenta dos veces. Pallets = bultos a pedir ÷ bultos por pallet de Chess."],
-  ["Stock disponible", "Stock físico del Kardex de Chess (todos los lotes) menos lo pendiente: pedidos ya cargados en Chess que todavía no se facturaron (entrega de ayer a 5 días adelante). Pasá el mouse para ver el detalle."],
+  ["Stock disponible", "Lo mejor es subir el reporte “stock disponible” de Chess escritorio (botón 📥): trae físico y pendiente del momento, igual que lo que usa Belu. Si no hay uno más nuevo que el Kardex, se usa el stock físico del Kardex de la noche menos los pedidos cargados sin facturar (entrega de ayer a 5 días adelante). Pasá el mouse para ver el detalle."],
   ["Venta por día", "Bultos entregados en los repartos de Chess (sin rechazos) dividido los días hábiles elegidos (7, 15, 30…). Supermercados = clientes con subcanal SUPERMERCADOS o HIPER; el resto es minorista. Con “Venta total” el pedido cubre a los dos, y abajo de los pallets ves cuánto es para super (S) y cuánto para minorista (M)."],
   ["Grabado y tránsito", "De la planilla ABASTECIMIENTO 2026, columna Estado. Tránsito = ya salió de planta (FACTURADO o DESPACHADA) y todavía no tiene control de llegada (Observaciones vacía), conciliado con los remitos que ya entraron en Chess. Grabado = tránsito + lo que está en FACTURACIÓN (grabado para nosotros, todavía no salió). Por eso el grabado siempre es igual o mayor que el tránsito."],
   ["Si pido…", "Escribí cuánto pensás pedir (en pallets o bultos, lo elegís arriba) y la columna de al lado te dice a cuántos días de venta llegás: (stock disponible + grabado + lo que pedís) ÷ venta por día. Verde = cerca o arriba de la política, rojo = por debajo, azul = más del doble. Enter o flechas para pasar al siguiente."],
@@ -4328,7 +4365,7 @@ PAGINAS.ped = {t: "Gestión de pedidos", sinFiltros: true, r() {
   const err = TZ.error || PD.error;
   if (err) { p.append(el("div", {class: "card"}, err)); return p; }
   if (!ok || !TZ.listo || (!AB.d && !AB.error)) { p.append(el("div", {class: "card"}, "Cargando stock, ventas, pendientes y la planilla de abastecimiento…")); return p; }
-  p.append(barraActualizarAcc());
+  p.append(barraActualizarAcc(), pdBarraStock());
   const R = pdCalcular(), vta = R.vta;
   const nIn = numIn(ST.pdN && ![7, 15, 30].includes(ST.pdN) ? ST.pdN : ""); nIn.style.width = "54px"; nIn.placeholder = "otro";
   nIn.addEventListener("change", () => { const v = Math.round(parseNum(nIn.value)); if (v > 0) { ST.pdN = Math.min(60, v); refrescar(); } });
@@ -4338,7 +4375,7 @@ PAGINAS.ped = {t: "Gestión de pedidos", sinFiltros: true, r() {
     el("b", {class: "lb", style: "margin-left:8px"}, "Simular en"), seg([["pal", "Pallets"], ["bu", "Bultos"]], ST.pdSimU || "pal", v => { ST.pdSimU = v; })));
   p.append(pdFiltros(R.filas));
   const dIni = vta.dias[Math.min(R.n, vta.dias.length) - 1], dFin = vta.dias[0];
-  p.append(el("div", {class: "nota", style: "margin:-4px 0 8px"}, `Venta: ${R.n} días hábiles, del ${dIni ? fYmd(dIni) : "–"} al ${dFin ? fYmd(dFin) : "–"} · Stock y remitos: Kardex al ${TZ.corte ? fYmd(+TZ.corte.replace(/\D/g, "").slice(0, 8)) : "–"}`
+  p.append(el("div", {class: "nota", style: "margin:-4px 0 8px"}, `Venta: ${R.n} días hábiles, del ${dIni ? fYmd(dIni) : "–"} al ${dFin ? fYmd(dFin) : "–"} · Stock: ${pdUsaChess() ? "reporte de Chess " + fLocal(PD.stk.generado) : "Kardex + pendientes"} · Remitos: Kardex al ${TZ.corte ? fYmd(+TZ.corte.replace(/\D/g, "").slice(0, 8)) : "–"}`
     + ` · Pendientes: ${PD.pend ? fLocal(PD.pend.generado) + ` (${nf0.format(PD.pend.pedidos || 0)} pedidos sin facturar)` : "todavía no se bajaron (se suman en la próxima corrida automática)"} · Planilla (grabado y tránsito): leída ${AB.t ? AB.t.toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"}) : "–"}`));
   const fEst = ST.pdEst || "accion";
   let fs = R.filas.filter(f => pdPasa(f) && (ST.pdNop || !f.nop));
