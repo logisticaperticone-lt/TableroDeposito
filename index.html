@@ -3747,10 +3747,11 @@ function vigilarPedidoAcc() {
       if (p.estado === "hecho" && antes !== "hecho") {
         Object.assign(TZ, {listo: false, cargando: null, error: null, cal: null, lotIdx: null});
         Object.assign(AC, {listo: false, cargando: null, error: null, calc: null});
+        Object.assign(PD, {listo: false, cargando: null, error: null, vta: null});
         mostrarAviso("Stock y acciones actualizados desde Chess.", "ok");
       }
     } catch (e) { console.warn("pedido_acciones", e.message); }
-    if (ST.pag === "acc") refrescar();
+    if (["acc", "ped"].includes(ST.pag)) refrescar();
   }, 60000);
 }
 function barraActualizarAcc() {
@@ -4063,7 +4064,240 @@ PAGINAS.abas = {t: "ABASTECIMIENTO 2026", sinFiltros: true, r() {
       .map(x => [fYmd(x.f.replace(/-/g, "")), x.sol, x.cen, nf0.format(x.ped), nf0.format(x.env), x.est, x.obs]), 360)));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Ingresos & acciones", ks: ["acc", "abas"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ GESTIÓN DE PEDIDOS (subpestaña de Ingresos & acciones)
+// Cuánto pedirle a la cervecería para llegar a la política de stock de cada SKU (lo que hacía la planilla de abastecimiento, columna V "PALLETS").
+// Stock = Kardex de Chess (tz_k) - pendiente (pedidos sin facturar, deposito_docs/pend). Venta = repartos (tz_r) por día hábil, separada super / minorista.
+// Grabado y tránsito = planilla ABASTECIMIENTO 2026. Política (días) = por categoría, con excepciones por SKU (deposito_config/pedidos_cfg).
+const PD_POL_INI = {"10":[2057,2218,2554,2555,2556,7026,7030,7038,7634,10969,12723,13504,15159,15621,16225,17358,17932,18354,18355,19019,19253,19254,20412,20433,20808,20987,24879,24880,24882,24925,24927,24929,25059,25223,25942,28315,28698,28846,29649,29740,29743,30551,30645,30647,30970,31204,31215,31242,31439,31441,31747,32262,32263,32471,32472,32638,32640,32642,34752,44488,44489,46647,46648,47489,49567,49807,51290,56250,60095,63069,64847,64848,64967,64968],"12":[591,627,691,870,873,1413,1416,1418,1422,1424,1425,1473,1483,1659,2428,2439,5644,5645,5646,7463,7465,7468,7475,7476,7478,8030,8064,8067,8101,8125,10810,11522,13950,14094,14104,14624,14625,14638,14933,14934,16370,16371,16372,16527,16529,18066,18694,18743,18744,20745,21014,21698,21699,22185,22256,22277,22278,22318,22391,22618,22619,23286,23287,24071,24075,24116,24118,25029,25030,25031,25032,25034,25035,25194,25538,25637,25638,25645,25646,25978,25979,25980,25981,26412,26413,26414,26421,26422,26667,27081,27324,27325,27484,27485,27486,27565,27568,27569,27570,29162,29591,29799,29801,29802,29814,29815,29816,29817,30477,30478,30481,30500,30642,30644,30648,30663,30789,30790,30791,30793,30840,30842,30843,30972,30973,30974,30977,30978,30979,31069,31073,31074,31118,31119,31382,31525,31600,31601,31602,31610,32191,32196,32209,32317,32423,32489,32492,32511,32530,32537,32707,32710,46587,46729,47488,48767,50252,50470,58089,58090],"8":[13503,19026,24248,24878,26629,28263,28691,31205,31365,31434,32193,32636],"7":[15624,16667,17933,24931,31206,31354,31557,47627,49827],"15":[47707,56488],"0":[898,899,1427,2440,5637,5641,5642,7028,7108,7161,7167,7482,7484,7713,8126,10710,10970,10971,12154,12165,13224,13502,14191,14622,14938,15163,16137,16666,16668,16811,17080,18358,18377,18593,18746,19086,19087,19336,19338,19339,19342,19534,20358,20991,21001,21844,21847,21853,21856,21919,21970,21974,21984,22319,22320,22321,22327,22328,22329,22383,22438,22440,22442,22454,22455,22458,22459,22460,22461,22463,22474,22588,22947,23218,23902,23903,24012,24374,24378,24551,24640,24881,24935,24962,24964,24966,24967,24968,25060,25224,25352,25489,25490,25545,25546,25639,25640,25641,25644,25668,25767,25768,25769,25770,25771,25772,25773,25774,25775,25776,26118,26424,26811,26997,27000,27566,27567,27580,27594,27677,27864,27866,28317,28341,28342,28495,28532,28594,28634,28636,28637,28661,28662,28699,28839,28842,28942,28943,28982,29021,29022,29023,29072,29123,29127,29164,29253,29393,29394,29396,29397,29423,29515,29562,29563,29564,29592,29615,29640,29644,29650,29670,29672,29718,29724,29725,29736,29787,29790,29813,29848,29868,29917,29922,29925,29926,29927,29931,30243,30282,30323,30324,30325,30355,30382,30409,30410,30454,30455,30466,30467,30472,30473,30475,30476,30479,30492,30493,30546,30589,30602,30603,30604,30605,30606,30643,30646,30650,30764,30794,30802,30869,30870,30894,30895,30914,30921,30922,30971,30976,30985,30986,30987,30988,30989,31040,31068,31116,31214,31241,31346,31357,31383,31384,31415,31416,31500,31501,31513,31522,31524,31587,31589,31623,31718,31720,31748,31799,31827,31960,31961,32060,32062,32064,32066,32067,32108,32109,32143,32144,32168,32189,32197,32203,32205,32272,32292,32293,32350,32364,32367,32405,32484,32495,33387,46629,46630,46631,46649,46653,46668,49307,49647,49767,51527,63068,65907,76363,76386,76387,76390,76397,76398,76399,76408,76476,76477,76481,76503,76504,76520,76528,77696,77706,77707,77710,77711,77726,77727,77770,77771,77811,77831,77832,77837,77843,77846,77860,77861,77865,77878,77897,77917,77920,77922,77923,77926,77929,77934,77938,77950,77951,77973,77979,77980,77994,78012,78019,78025,78034,78035,78038,78044,78045,78046,78047,78048,78050,78054,78109,78141,78142,78145,78161,78165,78173,78216,78219,78220,78222,78223,78235,78252,78260,78263,78279,78280]};
+const PD_NOPEDIR_INI = [1427,7161,14622,21970,22319,22320,22327,22438,22455,22458,22459,22460,22461,22463,22474,24967,24968,25639,25640,25641,25767,25769,25770,25771,25772,25773,25774,25776,26997,27000,27324,27567,27570,29718,30500,31384,76399,76520,76528,77770,77771,77929,77980,78045];
+const PD = {pend: null, cfg: null, listo: false, cargando: null, error: null};
+const PD_CAT = [["Aguas500", "Aguas 500 cc", 8], ["AguasResto", "Aguas (resto)", 8], ["CervezasLitro", "Cervezas litro", 7], ["CervezasBarriles", "Cervezas barriles", 15],
+  ["CervezasResto", "Cervezas (resto)", 8], ["Gaseosas", "Gaseosas", 8], ["MKT", "Marketplace, vinos y otros", 8]];
+function pdArt(cod) { const i = D.artIdx?.get(+cod); return i === undefined ? null : D.A[i]; }
+function pdCategoria(cod) {
+  const a = pdArt(cod), un = norm(a?.unDs || ""), cal = norm(a?.calDs || "");
+  if (/AGUA/.test(un)) return /^500\b/.test(cal) ? "Aguas500" : "AguasResto";
+  if (/CERVEZ/.test(un)) return /BARRIL|TUBO/.test(cal) ? "CervezasBarriles" : /^(1000|975|970)\b|1 ?L\b/.test(cal) ? "CervezasLitro" : "CervezasResto";
+  if (/^UNG/.test(un)) return "Gaseosas";
+  return "MKT";
+}
+function pdCfgBase() {
+  const pol = {}; for (const [d, cs] of Object.entries(PD_POL_INI)) for (const c of cs) pol[c] = +d;
+  return {cat: Object.fromEntries(PD_CAT.map(c => [c[0], c[2]])), pol, nop: PD_NOPEDIR_INI.slice(), redondeo: 0.3, transDias: 7};
+}
+const pdCfg = () => PD.cfg || pdCfgBase();
+async function cargarPedidos() {
+  const {fs, db} = FB;
+  const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(n, e.message); return null; } };
+  const [pend, cfg] = await Promise.all([get(COL_DEP, "pend"), get(COL_CFG, "pedidos_cfg")]);
+  PD.pend = pend; const b = pdCfgBase();
+  PD.cfg = cfg ? {cat: {...b.cat, ...(cfg.cat || {})}, pol: cfg.pol ? Object.fromEntries(Object.entries(cfg.pol).map(([k, v]) => [+k, +v])) : b.pol,
+    nop: Array.isArray(cfg.nop) ? cfg.nop.map(Number) : b.nop, redondeo: cfg.redondeo ?? b.redondeo, transDias: cfg.transDias ?? b.transDias, por: cfg.por || "", actualizado: cfg.actualizado || ""} : null;
+  PD.listo = true;
+}
+function asegurarPedidos() {
+  if (PD.listo || PD.error) return true;
+  if (LOCAL()) { PD.error = "Gestión de pedidos se ve con el tablero conectado a Firebase."; return true; }
+  if (!PD.cargando) PD.cargando = cargarPedidos().catch(e => { PD.error = e.message || String(e); }).finally(() => { PD.cargando = null; refrescar(); });
+  return false;
+}
+const pdEsSuper = cli => { const c = fichaCli(cli); return !!c && /SUPER|HIPER/.test(norm(c.sub)); };
+// días hábiles con reparto (los mismos para todos los SKU) y venta por día de cada SKU, separada super / minorista
+function pdVentas() {
+  if (PD.vtaKey === TZ.gen + "|" + TZ.lin.length && PD.vta) return PD.vta;
+  const dias = [...new Set(TZ.lin.filter(l => l.est !== "RECHAZADO").map(l => l.f))].sort((a, b) => b - a).slice(0, 60);
+  const setD = new Set(dias), sku = new Map(), supCache = new Map();
+  for (const l of TZ.lin) {
+    if (l.est === "RECHAZADO" || !setD.has(l.f) || !(l.b > 0)) continue;
+    let x = sku.get(l.cod); if (!x) sku.set(l.cod, x = new Map());
+    let d = x.get(l.f); if (!d) x.set(l.f, d = [0, 0]);
+    let s = supCache.get(l.cli); if (s === undefined) supCache.set(l.cli, s = pdEsSuper(l.cli));
+    d[0] += l.b; if (s) d[1] += l.b;
+  }
+  PD.vtaKey = TZ.gen + "|" + TZ.lin.length;
+  return (PD.vta = {dias, sku});
+}
+function pdVd(vta, cod, n) {
+  const x = vta.sku.get(cod), ds = vta.dias.slice(0, n); let t = 0, s = 0;
+  if (x) for (const d of ds) { const v = x.get(d); if (v) { t += v[0]; s += v[1]; } }
+  const k = ds.length || 1; return {t: t / k, s: s / k, m: (t - s) / k};
+}
+// grabado (despachos con fecha futura) y tránsito (despachados hace pocos días, sin control de llegada en la planilla, menos lo que ya entró por remito en Chess)
+function pdAbas(cfg) {
+  const out = new Map(), hoy = new Date().toISOString().slice(0, 10), lim = new Date(Date.now() - cfg.transDias * 864e5).toISOString().slice(0, 10);
+  const g = cod => { let x = out.get(cod); if (!x) out.set(cod, x = {grab: 0, transPl: 0, desde: 0, ing: 0, trans: 0, filas: []}); return x; };
+  for (const r of AB.d?.filas || []) {
+    if (r.tipo === "prog" && r.f > hoy) { const x = g(r.sku); x.grab += r.bu; x.filas.push(r); }
+    else if (r.tipo === "ok" && r.f <= hoy && r.f >= lim && !r.obs && r.bu > 0) { const x = g(r.sku), f = +r.f.replace(/-/g, ""); x.transPl += r.bu; x.desde = x.desde ? Math.min(x.desde, f) : f; x.filas.push(r); }
+  }
+  for (const [cod, x] of out) if (x.transPl) {
+    x.ing = TZ.mov.filter(m => m.cod === cod && m.t === "REMITO" && m.b > 0 && m.f >= x.desde).reduce((a, m) => a + m.b, 0);
+    x.trans = Math.max(0, x.transPl - x.ing);
+  }
+  return out;
+}
+const PD_EST = {q: ["Quiebre", "#d64545"], p: ["Pedir", "#e08a00"], ok: ["En política", "#2fae6b"], s: ["Sobrestock", "#5b8def"], nv: ["Sin venta", "#9aa3ae"]};
+function pdCalcular() {
+  const cfg = pdCfg(), n = ST.pdN || 15, base = ST.pdBase || "t", vta = pdVentas(), ab = pdAbas(cfg), pend = PD.pend?.a || {}, nop = new Set(cfg.nop);
+  const cods = new Set([...vta.sku.keys()].filter(c => TZ.conVto.has(c) || pdArt(c)));
+  for (const [c, vs] of Object.entries(TZ.fin)) if (TZ.conVto.has(+c) && Object.values(vs).some(v => v[0] > 0)) cods.add(+c);
+  for (const c of ab.keys()) cods.add(c);
+  const filas = [];
+  for (const cod of cods) {
+    if (!TZ.conVto.has(cod) && !pdArt(cod)) continue;
+    const a = pdArt(cod), fis = Object.values(TZ.fin[cod] || {}).reduce((s, v) => s + (v[0] || 0), 0), pe = +pend[cod] || 0, disp = fis - pe;
+    const v = pdVd(vta, cod, n), v7 = pdVd(vta, cod, 7), v30 = pdVd(vta, cod, 30), vd = v[base] || 0;
+    const x = ab.get(cod) || {grab: 0, trans: 0, transPl: 0, ing: 0, filas: []};
+    const cat = pdCategoria(cod), pol = cfg.pol[cod] ?? cfg.cat[cat] ?? 8, bxp = a?.bxpChess || 0;
+    const nec = vd * pol, cob = disp + x.trans + x.grab, pedir = Math.max(0, nec - cob), pal = bxp ? pedir / bxp : 0;
+    const palR = bxp ? (pal - Math.floor(pal) >= cfg.redondeo ? Math.ceil(pal) : Math.floor(pal)) : 0;
+    const ddv = vd > 0 ? disp / vd : null, ddvT = vd > 0 ? (disp + x.trans) / vd : null, ddvG = vd > 0 ? cob / vd : null;
+    const est = vd <= 0 ? "nv" : disp <= 0 ? "q" : pedir > 0 && pol > 0 ? "p" : pol > 0 && ddvG > pol * 2 ? "s" : "ok";
+    if (vd <= 0 && cob <= 0) continue;
+    filas.push({cod, desc: a?.nombre || TZ.art[cod] || String(cod), un: a?.unDs || "s/d", marca: a?.marcaDs || "s/d", cat, fis, pe, disp, v, v7: v7.t, v30: v30.t, vd, trans: x.trans, transPl: x.transPl, ing: x.ing,
+      grab: x.grab, abFilas: x.filas, pol, polPropia: cfg.pol[cod] != null, bxp, nec, cob, pedir, pal, palR, ddv, ddvT, ddvG, cumpl: pol > 0 && nec > 0 ? Math.min(cob, nec) / nec : null, est, nop: nop.has(cod), hlB: a?.hlBChess || 0});
+  }
+  return {filas, vta, n, base, cfg};
+}
+function pdSpark(vta, cod) {
+  const x = vta.sku.get(cod), ds = vta.dias.slice(0, 30).reverse(), vs = ds.map(d => x?.get(d) || [0, 0]), mx = Math.max(1, ...vs.map(v => v[0]));
+  const w = 90, h = 22, bw = w / ds.length;
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  vs.forEach((v, i) => { const ht = v[0] / mx * (h - 2), hs = v[1] / mx * (h - 2);
+    s += `<rect x="${(i * bw).toFixed(1)}" y="${(h - ht).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${ht.toFixed(1)}" fill="#9fb8d9"/>`;
+    if (hs > 0) s += `<rect x="${(i * bw).toFixed(1)}" y="${(h - hs).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${hs.toFixed(1)}" fill="#3b6fb6"/>`; });
+  const box = el("span", {style: "display:inline-block;vertical-align:middle"}); box.innerHTML = s + "</svg>";
+  box.title = `Últimos 30 días hábiles: ${ds.length ? fYmd(ds[0]) + " a " + fYmd(ds[ds.length - 1]) : ""} · azul oscuro = supermercados`;
+  return box;
+}
+const pdN1 = v => v == null || !isFinite(v) ? "–" : nfB.format(Math.round(v * 10) / 10);
+const pdN0 = v => nf0.format(Math.round(v || 0));
+function pdTabla(filas, vta) {
+  const cols = [["cod", "SKU"], ["desc", "Artículo"], ["disp", "Stock disp."], ["trans", "Tránsito"], ["grab", "Grabado"], ["vd", "Venta/día"], ["tend", "Tend."], ["sp", "Últ. 30 días"],
+    ["ddv", "DDV"], ["ddvG", "DDV+T+G"], ["pol", "Política"], ["pedir", "Pedir (bultos)"], ["pal", "Pallets"], ["palR", "Pedir pallets"], ["est", "Estado"]];
+  const ord = ST.pdOrd || "palR", dir = ST.pdDir || -1;
+  const val = (f, k) => k === "tend" ? (f.v30 > 0 ? f.v7 / f.v30 : 0) : k === "est" ? "qpsokn".indexOf(f.est[0]) : f[k] ?? -1;
+  const fs = filas.slice().sort((a, b) => { const x = val(a, ord), y = val(b, ord); return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir || b.pedir - a.pedir; });
+  const th = ([k, t]) => el("th", {style: (k === "cod" || k === "desc" ? "text-align:left;" : "") + "cursor:pointer;white-space:nowrap", title: "Ordenar",
+    onclick: () => { if (ST.pdOrd === k) ST.pdDir = -(ST.pdDir || -1); else { ST.pdOrd = k; ST.pdDir = k === "desc" || k === "cod" ? 1 : -1; } refrescar(); }}, t + (ord === k ? (dir > 0 ? " ▲" : " ▼") : ""));
+  const tipStock = f => `Físico ${pdN0(f.fis)} − pendiente ${pdN0(f.pe)} = ${pdN0(f.disp)} bultos`;
+  const tipTrans = f => f.transPl ? `Despachado sin control en la planilla: ${pdN0(f.transPl)} bultos · ya entró por remito en Chess: ${pdN0(f.ing)}` : "";
+  const fila = f => {
+    const tend = f.v30 > 0 ? f.v7 / f.v30 : null, tt = tend == null ? "" : tend >= 1.15 ? "▲" : tend <= .85 ? "▼" : "▬", tc = tend == null ? "" : tend >= 1.15 ? "#2fae6b" : tend <= .85 ? "#d64545" : "#9aa3ae";
+    const polEl = el("span", {style: f.polPropia ? "font-weight:700" : "color:#7a8594", title: f.polPropia ? "Política propia del SKU" : `Política de la categoría (${PD_CAT.find(c => c[0] === f.cat)?.[1] || f.cat})`}, pdN0(f.pol));
+    if (D.esAdmin) { polEl.style.cursor = "pointer"; polEl.style.borderBottom = "1px dotted #999";
+      polEl.onclick = e => { e.stopPropagation(); const r = prompt(`Política en días para ${f.cod} · ${f.desc}\n(vacío = usar la de la categoría; 0 = no pedir)`, f.polPropia ? f.pol : "");
+        if (r === null) return; const c = {...pdCfg(), pol: {...pdCfg().pol}}; if (r.trim() === "") delete c.pol[f.cod]; else c.pol[f.cod] = parseNum(r); pdGuardarCfg(c); }; }
+    return el("tr", {style: f.nop ? "opacity:.55" : ""},
+      el("td", {style: "text-align:left"}, el("b", {}, f.cod)), el("td", {style: "text-align:left;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis", title: `${f.desc} · ${f.un} · ${f.marca}${f.nop ? " · está en la lista NO PEDIR" : ""}`}, f.desc, f.nop ? " 🚫" : ""),
+      el("td", {title: tipStock(f), style: f.disp <= 0 ? "color:#d64545;font-weight:700" : ""}, pdN0(f.disp)),
+      el("td", {title: tipTrans(f)}, f.trans ? pdN0(f.trans) : ""), el("td", {title: f.grab ? "Despachos con fecha futura en la planilla de abastecimiento" : ""}, f.grab ? pdN0(f.grab) : ""),
+      el("td", {title: `Super ${pdN1(f.v.s)} · minorista ${pdN1(f.v.m)} · total ${pdN1(f.v.t)} bultos por día hábil`}, pdN1(f.vd), el("div", {style: "font-size:10.5px;color:#7a8594"}, `S ${pdN1(f.v.s)} · M ${pdN1(f.v.m)}`)),
+      el("td", {title: `Últimos 7 días hábiles ${pdN1(f.v7)}/día vs últimos 30: ${pdN1(f.v30)}/día`, style: `color:${tc};font-weight:700`}, tt),
+      el("td", {}, pdSpark(vta, f.cod)),
+      el("td", {style: f.ddv != null && f.ddv < 2 ? "color:#d64545;font-weight:700" : ""}, pdN1(f.ddv)), el("td", {}, pdN1(f.ddvG)), el("td", {}, polEl),
+      el("td", {}, f.pedir ? pdN0(f.pedir) : ""), el("td", {}, f.pal ? nfB.format(Math.round(f.pal * 10) / 10) : ""),
+      el("td", {style: "font-weight:800;font-size:14px"}, f.palR ? pdN0(f.palR) : f.bxp ? "" : el("span", {class: "nota", title: "Sin bultos por pallet en Chess"}, "s/bxp")),
+      el("td", {}, el("span", {style: `display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:700;color:#fff;background:${PD_EST[f.est][1]}`}, PD_EST[f.est][0])));
+  };
+  return el("div", {class: "tw", style: "max-height:620px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...cols.map(th))), el("tbody", {}, ...fs.slice(0, 700).map(fila))));
+}
+async function pdGuardarCfg(c) {
+  if (!D.esAdmin) return;
+  const datos = {cat: c.cat, pol: Object.fromEntries(Object.entries(c.pol).map(([k, v]) => [String(k), +v])), nop: c.nop.map(Number), redondeo: +c.redondeo, transDias: +c.transDias};
+  if (await guardarCfg("pedidos_cfg", datos, "Política de stock guardada.")) { PD.cfg = {...datos, pol: c.pol}; refrescar(); }
+}
+function pdPanelCfg() {
+  const c = pdCfg(), ed = D.esAdmin;
+  const ins = PD_CAT.map(([k, t]) => { const i = numIn(c.cat[k]); i.style.width = "60px"; i.disabled = !ed; i.dataset.k = k; return el("label", {style: "display:flex;gap:6px;align-items:center"}, el("span", {style: "min-width:170px"}, t), i, "días"); });
+  const red = numIn(c.redondeo); red.style.width = "60px"; red.disabled = !ed;
+  const tr = numIn(c.transDias); tr.style.width = "60px"; tr.disabled = !ed;
+  const nopTa = el("textarea", {class: "inp", rows: 3, style: "width:100%;font-family:monospace", disabled: !ed || null}, c.nop.join(", "));
+  const props = Object.entries(c.pol).filter(([k, v]) => v !== 0).length, ceros = Object.values(c.pol).filter(v => v === 0).length;
+  return el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, "⚙ Política de stock y ajustes" + (c.por ? ` · último cambio ${c.por.split("@")[0]}` : "")),
+    el("div", {class: "nota"}, `Cada SKU usa su política propia si la tiene (${props} SKUs con días propios y ${ceros} en 0 = no se piden, cargados de la planilla de Belu); si no, la de su categoría. En la tabla, un admin toca la política de un SKU para cambiarla.`),
+    el("div", {class: "grid g2", style: "margin-top:8px"},
+      el("div", {style: "display:flex;flex-direction:column;gap:6px"}, el("b", {}, "Política por categoría"), ...ins),
+      el("div", {style: "display:flex;flex-direction:column;gap:6px"}, el("b", {}, "Ajustes"),
+        el("label", {style: "display:flex;gap:6px;align-items:center"}, el("span", {style: "min-width:220px"}, "Redondear pallets hacia arriba desde"), red, "(0,3 = 2,3 pallets → 3)"),
+        el("label", {style: "display:flex;gap:6px;align-items:center"}, el("span", {style: "min-width:220px"}, "Tránsito: despachos de los últimos"), tr, "días sin control de llegada"),
+        el("b", {style: "margin-top:6px"}, "SKUs que NO se piden (códigos separados por coma)"), nopTa)),
+    ed ? el("button", {class: "btn prim", style: "margin-top:8px", onclick: () => {
+      const cat = {}; ins.forEach(l => { const i = l.querySelector("input"); cat[i.dataset.k] = parseNum(i.value); });
+      const nop = nopTa.value.split(/[^\d]+/).filter(Boolean).map(Number);
+      pdGuardarCfg({...c, cat, nop, redondeo: parseNum(red.value), transDias: Math.max(1, parseNum(tr.value))}); }}, "Guardar ajustes")
+      : el("div", {class: "nota"}, "Solo los admins pueden cambiar la política."));
+}
+const PD_AYUDA = [["Qué hace", "Lo mismo que la columna V (“PALLETS”) de la planilla de abastecimiento: cuántos pallets pedir para que cada SKU llegue a su política de stock, con datos de Chess y de la planilla ABASTECIMIENTO 2026."],
+  ["Cuenta", "Necesario = venta por día × política (días). Pedir = necesario − (stock disponible + tránsito + grabado). Pallets = bultos a pedir ÷ bultos por pallet de Chess."],
+  ["Stock disponible", "Stock físico del Kardex de Chess (todos los lotes) menos lo pendiente: pedidos ya cargados en Chess que todavía no se facturaron. Pasá el mouse para ver el detalle."],
+  ["Venta por día", "Bultos entregados en los repartos (sin rechazos) dividido los días hábiles elegidos (7, 15, 30…). Se separa supermercados (subcanal SUPERMERCADOS) del minorista; arriba elegís cuál usar para el cálculo."],
+  ["Tránsito y grabado", "De la planilla ABASTECIMIENTO 2026. Grabado = despachos con fecha futura. Tránsito = despachos de los últimos días sin control de llegada (columna Observaciones vacía), menos lo que ya entró por remito en Chess."],
+  ["DDV", "Días de venta: stock disponible ÷ venta por día. DDV+T+G suma tránsito y grabado. Tendencia: ▲ si los últimos 7 días venden 15% más que los últimos 30, ▼ si 15% menos."],
+  ["Actualizar", "“Actualizar stock y acciones” rebaja el Kardex de Chess (unos minutos). Los pendientes se bajan solos en cada corrida del día (cada ~30 min) y la planilla se lee al abrir la pestaña. La venta se actualiza cada noche."]];
+PAGINAS.ped = {t: "Gestión de pedidos", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...PD_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  const ok = [asegurarTraza(), asegurarAcciones(), asegurarPedidos()].every(Boolean);
+  if (!AB.d && !AB.error && !AB.cargando) cargarAbas();
+  const err = TZ.error || PD.error;
+  if (err) { p.append(el("div", {class: "card"}, err)); return p; }
+  if (!ok || !TZ.listo || (!AB.d && !AB.error)) { p.append(el("div", {class: "card"}, "Cargando stock, ventas, pendientes y la planilla de abastecimiento…")); return p; }
+  p.append(barraActualizarAcc());
+  const R = pdCalcular(), vta = R.vta;
+  const unS = [...new Set(R.filas.map(f => f.un))].sort(), marS = [...new Set(R.filas.filter(f => !ST.pdUn || f.un === ST.pdUn).map(f => f.marca))].sort();
+  const sel = (ops, val, set, todos) => { const s = el("select", {class: "inp", style: "min-width:0"}, el("option", {value: ""}, todos), ...ops.map(o => el("option", {value: o, selected: o === val ? true : null}, o)));
+    s.addEventListener("change", () => { set(s.value || null); refrescar(); }); return s; };
+  const nIn = numIn(ST.pdN && ![7, 15, 30].includes(ST.pdN) ? ST.pdN : ""); nIn.style.width = "54px"; nIn.placeholder = "otro";
+  nIn.addEventListener("change", () => { const v = Math.round(parseNum(nIn.value)); if (v > 0) { ST.pdN = Math.min(60, v); refrescar(); } });
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"},
+    el("b", {class: "lb"}, "Venta promedio de los últimos"), seg([[7, "7"], [15, "15"], [30, "30"]], ST.pdN || 15, v => { ST.pdN = +v; }), nIn, el("span", {}, "días hábiles"),
+    el("b", {class: "lb", style: "margin-left:8px"}, "Calcular con"), seg([["t", "Venta total"], ["m", "Solo minorista"], ["s", "Solo super"]], ST.pdBase || "t", v => { ST.pdBase = v; }),
+    sel(unS, ST.pdUn, v => { ST.pdUn = v; ST.pdMarca = null; }, "Todas las UN"), sel(marS, ST.pdMarca, v => ST.pdMarca = v, "Todas las marcas"),
+    tzBuscador("SKU o descripción", ST.pdQ, v => { ST.pdQ = v; })));
+  const dIni = vta.dias[Math.min(R.n, vta.dias.length) - 1], dFin = vta.dias[0];
+  p.append(el("div", {class: "nota", style: "margin:-4px 0 8px"}, `Venta: ${R.n} días hábiles, del ${dIni ? fYmd(dIni) : "–"} al ${dFin ? fYmd(dFin) : "–"} · Stock: Kardex al ${TZ.corte ? fYmd(+TZ.corte.replace(/\D/g, "").slice(0, 8)) : "–"}`
+    + ` · Pendientes: ${PD.pend ? fLocal(PD.pend.generado) + ` (${nf0.format(PD.pend.pedidos || 0)} pedidos sin facturar)` : "todavía no se bajaron (se suman en la próxima corrida automática)"} · Planilla: ${AB.t ? AB.t.toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"}) : "–"}`));
+  const q = norm(ST.pdQ || ""), fEst = ST.pdEst || "accion";
+  let fs = R.filas.filter(f => (!ST.pdUn || f.un === ST.pdUn) && (!ST.pdMarca || f.marca === ST.pdMarca) && (!q || norm(f.cod + " " + f.desc).includes(q)) && (ST.pdNop || !f.nop));
+  const cuenta = k => fs.filter(f => f.est === k).length, pedibles = fs.filter(f => f.palR > 0 && f.pol > 0);
+  const palTot = pedibles.reduce((a, f) => a + f.palR, 0), hlTot = pedibles.reduce((a, f) => a + f.palR * f.bxp * f.hlB, 0);
+  const conPol = fs.filter(f => f.pol > 0 && f.nec > 0), cumpl = conPol.length ? conPol.reduce((a, f) => a + Math.min(f.cob, f.nec), 0) / conPol.reduce((a, f) => a + f.nec, 0) : null;
+  p.append(el("div", {class: "tiles"},
+    tile("Pallets a pedir", pdN0(palTot), `${pedibles.length} SKUs${hlTot ? ` · ≈ ${pdN0(hlTot)} HL` : ""}`),
+    tile("SKUs en quiebre", el("span", {style: "color:#d64545"}, cuenta("q")), "stock disponible en 0 o negativo con venta"),
+    tile("Cumplimiento de política", cumpl == null ? "–" : fPct(cumpl), "cobertura (stock + tránsito + grabado) / necesario"),
+    tile("En tránsito", pdN0(fs.reduce((a, f) => a + f.trans, 0)), "bultos despachados que todavía no entraron"),
+    tile("Grabado", pdN0(fs.reduce((a, f) => a + f.grab, 0)), "bultos con despacho programado"),
+    tile("Sobrestock", cuenta("s"), "SKUs con más del doble de la política")));
+  // pallets a pedir por marca
+  const porM = new Map(); for (const f of pedibles) porM.set(f.marca, (porM.get(f.marca) || 0) + f.palR);
+  const mm = [...porM].sort((a, b) => b[1] - a[1]).slice(0, 12), mx = Math.max(1, ...mm.map(x => x[1]));
+  const est = Object.keys(PD_EST).map(k => [k, cuenta(k)]).filter(x => x[1]);
+  const tot = est.reduce((a, x) => a + x[1], 0) || 1;
+  p.append(el("div", {class: "grid g2"},
+    el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Pallets a pedir por marca"),
+      mm.length ? el("div", {class: "abrank"}, ...mm.map(([m, v]) => el("div", {class: "abfila", onclick: () => { ST.pdMarca = ST.pdMarca === m ? null : m; refrescar(); }, title: "Clic para filtrar"},
+        el("div", {class: "abnom"}, el("b", {}, m)), el("div", {class: "abbar"}, el("i", {style: `width:${(v / mx * 100).toFixed(1)}%;background:#e08a00`})), el("div", {class: "abval"}, `${pdN0(v)} pallets`))))
+        : el("div", {class: "nota"}, "No hay nada para pedir con estos filtros.")),
+    el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Estado de los SKUs"),
+      el("div", {class: "abstack"}, ...est.map(([k, v]) => el("i", {title: `${PD_EST[k][0]}: ${v} SKUs`, style: `width:${(v / tot * 100).toFixed(2)}%;background:${PD_EST[k][1]}`}))),
+      el("div", {style: "display:flex;gap:8px;flex-wrap:wrap"}, ...[["accion", "Quiebre + pedir"], ["todos", "Todos"], ...Object.keys(PD_EST).map(k => [k, PD_EST[k][0]])].map(([k, t]) =>
+        el("button", {class: "btn" + (fEst === k ? " prim" : ""), onclick: () => { ST.pdEst = k; refrescar(); }}, t + (PD_EST[k] ? ` (${cuenta(k)})` : k === "accion" ? ` (${cuenta("q") + cuenta("p")})` : ` (${fs.length})`)))),
+      el("label", {style: "display:flex;gap:6px;align-items:center;margin-top:10px;font-size:12.5px"}, el("input", {type: "checkbox", checked: ST.pdNop || null, onchange: e => { ST.pdNop = e.target.checked; refrescar(); }}), "Mostrar también los SKUs de la lista NO PEDIR"))));
+  if (fEst === "accion") fs = fs.filter(f => f.est === "q" || f.est === "p"); else if (fEst !== "todos") fs = fs.filter(f => f.est === fEst);
+  const exp = () => csvDescarga(`pedido_sugerido_${new Date().toISOString().slice(0, 10)}.csv`,
+    ["SKU", "Artículo", "UN", "Marca", "Stock físico", "Pendiente", "Stock disponible", "Tránsito", "Grabado", `Venta/día total (${R.n} días hábiles)`, "Venta/día super", "Venta/día minorista", "DDV", "DDV+T+G", "Política (días)", "Necesario (bultos)", "Pedir (bultos)", "Bultos x pallet", "Pallets (exacto)", "Pedir pallets", "Estado"],
+    fs.map(f => [f.cod, f.desc, f.un, f.marca, Math.round(f.fis), Math.round(f.pe), Math.round(f.disp), Math.round(f.trans), Math.round(f.grab), +f.v.t.toFixed(1), +f.v.s.toFixed(1), +f.v.m.toFixed(1),
+      f.ddv == null ? "" : +f.ddv.toFixed(1), f.ddvG == null ? "" : +f.ddvG.toFixed(1), f.pol, Math.round(f.nec), Math.round(f.pedir), f.bxp, +f.pal.toFixed(2), f.palR, PD_EST[f.est][0]]));
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, `SKUs (${fs.length})`),
+      el("span", {class: "nota", style: "margin:0"}, "Clic en un encabezado para ordenar. Pasá el mouse por stock, tránsito y venta para ver el detalle."), el("span", {style: "flex:1"}),
+      el("button", {class: "btn prim", onclick: exp}, "Descargar pedido (CSV para Excel)")),
+    fs.length ? pdTabla(fs, vta) : el("div", {class: "nota"}, "No hay SKUs con estos filtros.")));
+  p.append(pdPanelCfg());
+  return p;
+}};
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Ingresos & acciones", ks: ["acc", "abas", "ped"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
