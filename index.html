@@ -291,6 +291,16 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .card:hover>.card-ed{opacity:1}
 .card-msg{border-left:4px solid var(--accent);background:rgba(255,255,255,.7);border-radius:6px;padding:7px 10px;margin:6px 0 10px;font-size:13px}
 .card>h3{padding-right:70px}
+
+.abrank{display:flex;flex-direction:column;gap:5px}
+.abfila{display:grid;grid-template-columns:minmax(150px,1.3fr) 1fr auto;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;padding:2px 4px;border-radius:5px}
+.abfila:hover{background:#f2f4f7}
+.abnom{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.abbar{height:12px;background:#eef0f3;border-radius:6px;overflow:hidden}
+.abbar i{display:block;height:100%;border-radius:6px}
+.abval{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.abstack{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:4px 0 10px}
+.abstack i{display:block;height:100%}
 </style>
 </head>
 <body>
@@ -3832,7 +3842,217 @@ PAGINAS.acc = {t: "Ingresos & acciones", sinFiltros: true, r() {
   return p;
 }};
 
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Ingresos & acciones", ks: ["acc"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ ABASTECIMIENTO 2026 (subpestaña de Ingresos & acciones)
+// Lee la planilla pública "ABASTECIMIENTO 2026" (una hoja por mes: 08, 09, 10, 11, 12…) directo de Google Sheets.
+// Pallets (col. G) = lo que mandó la cervecería; Pallets originales (col. L) = lo que se había pedido (vacía = sin cambios).
+const AB_ID = "15mBHLIZFYk4ZM9dwS7qFv6hYLD6hjH2yjLyK1wR-zQ4", AB_ANIO = 2026;
+const AB_URL = h => `https://docs.google.com/spreadsheets/d/${AB_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(h)}&_=${Date.now()}`;
+const AB_LINK = `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`;
+const AB = {d: null, cargando: false, error: null, t: null};
+const AB_COL = {env: "#2fae6b", rec: "#f0a63a", stk: "#d96565", envs: "#8a63d2", rech: "#5b6472", prog: "#9fc5f8"};
+const AB_CAT = [["env", "Llegó"], ["rec", "Recortado (mandaron menos)"], ["stk", "Anulado (falta de stock u otro)"], ["envs", "No retirado (NR: envases u otro)"], ["rech", "Rechazado por nosotros"]];
+function abCsv(t) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; } else if (c !== "\r") f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+const abNum = s => { const v = parseFloat(String(s ?? "").replace(/[$\s,]/g, "")); return isFinite(v) ? v : null; };
+function abFecha(s) { const m = String(s || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; }
+// tipo de cada solicitud según el Estado de la planilla
+function abTipo(est, f, hoy) {
+  const e = norm(est);
+  if (/CLONAD|NO ADELANT|^SIMU/.test(e)) return "reprog";   // se pasó a otra fecha (o es una simulación): la copia nueva es la que cuenta
+  if (/ANUL/.test(e)) return "stk";
+  if (/^NR\b|ENVASE/.test(e)) return "envs";
+  if (/RECHAZ|NO BUSCAMOS/.test(e)) return "rech";
+  if (f && f > hoy) return "prog";   // fecha de despacho futura: todavía no vino
+  return "ok";
+}
+function abHoja(h, mes, R, hoy) {
+  const cab = R[0] || [], ix = (...ps) => cab.findIndex(x => ps.some(p => norm(x).startsWith(p)));
+  const iPal = cab.findIndex(x => /^PALLETS(?! ORIG)/.test(norm(x))), iOrig = ix("PALLETS ORIG");
+  const c = {sol: ix("SOLICITUD"), f: ix("DESPACHO"), neg: ix("NEGOCIO"), cen: ix("CENTRO", "UBICACION DE INICIO"), sku: ix("SKU"), det: ix("DETALLE"),
+    bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV")};
+  const filas = [];
+  for (const r of R.slice(1)) {
+    const f = abFecha(r[c.f]), sku = parseInt(r[c.sku], 10);
+    if (!f || !sku || f.slice(0, 7) !== mes) continue;
+    const pal = abNum(r[iPal]) || 0, o = abNum(r[iOrig]), tipo = abTipo(r[c.est], f, hoy);
+    const ped = tipo === "reprog" ? 0 : (o != null ? o : pal);
+    const env = tipo === "ok" || tipo === "prog" ? pal : 0;
+    filas.push({hoja: h, mes, f, sol: r[c.sol] || "", neg: (r[c.neg] || "").trim() || "s/d", cen: (r[c.cen] || "").trim() || "s/d", sku, det: (r[c.det] || "").trim(),
+      pal, orig: o, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), tipo, ped, env,
+      falta: tipo === "prog" || tipo === "reprog" ? 0 : Math.max(0, ped - env), mas: tipo === "ok" ? Math.max(0, env - ped) : 0});
+  }
+  return filas;
+}
+async function cargarAbas(forzar) {
+  if (AB.cargando || (AB.d && !forzar)) return;
+  AB.cargando = true; AB.error = null; refrescar();
+  try {
+    const hoy = new Date().toISOString().slice(0, 10), ult = +hoy.slice(5, 7), hasta = +hoy.slice(0, 4) > AB_ANIO ? 12 : Math.min(12, ult + 1);
+    const meses = Array.from({length: hasta}, (_, i) => String(i + 1).padStart(2, "0"));
+    // una hoja que no existe devuelve la primera: cada hoja se valida por las fechas de despacho
+    const res = await Promise.all(meses.map(async h => { try { const r = await fetch(AB_URL(h)); if (!r.ok) return null;
+      return abHoja(h, `${AB_ANIO}-${h}`, abCsv(await r.text()), hoy); } catch (e) { return null; } }));
+    const filas = res.flat().filter(Boolean);
+    if (!filas.length) throw new Error("no se pudo leer la planilla (¿sigue compartida con “cualquier persona con el enlace”?)");
+    AB.d = {filas, meses: [...new Set(filas.map(x => x.mes))].sort()}; AB.t = new Date();
+  } catch (e) { AB.error = "Abastecimiento: " + e.message; }
+  AB.cargando = false; refrescar();
+}
+function abFiltrar() {
+  const q = norm(ST.abQ || "");
+  return AB.d.filas.filter(x => (ST.abMes === "todo" || !ST.abMes || x.mes === ST.abMes) && (!ST.abNeg || x.neg === ST.abNeg) && (!ST.abCen || x.cen === ST.abCen)
+    && (!ST.abSku || x.sku === ST.abSku) && (!q || norm(x.sku + " " + x.det + " " + x.sol).includes(q)));
+}
+function abSuma(fs) {
+  const s = {ped: 0, env: 0, prog: 0, rec: 0, stk: 0, envs: 0, rech: 0, mas: 0, n: 0, hl: 0, bu: 0};
+  for (const x of fs) {
+    if (x.tipo === "reprog") continue;
+    if (x.tipo === "prog") { s.prog += x.ped; continue; }
+    s.n++; s.ped += x.ped; s.env += x.env; s.mas += x.mas; s.hl += x.env ? x.hl : 0; s.bu += x.env ? x.bu : 0;
+    if (x.tipo === "ok") s.rec += x.falta; else s[x.tipo] += x.falta;
+  }
+  s.falta = s.rec + s.stk + s.envs + s.rech; s.fill = s.ped > 0 ? Math.min(1, (s.env - s.mas) / s.ped) : null;
+  return s;
+}
+const abFill = v => v == null ? "–" : fPct(v);
+const abColFill = v => v == null ? "#9aa3ae" : v >= .95 ? "#2fae6b" : v >= .85 ? "#e0a400" : "#d64545";
+// barras apiladas por período (mes o día): llegó + lo que faltó por motivo, y el % de cumplimiento arriba
+function abGrafPeriodos(pts, titulo) {
+  const alto = 250, box = el("div", {class: "kgraf", style: `height:${alto}px;margin-top:8px`});
+  const dibujar = () => {
+    const W = Math.max(300, box.clientWidth), H = alto, L = 46, Rr = 10, T = 22, B = 26;
+    const hi = Math.max(1, ...pts.map(p => p.s.env - p.s.mas + p.s.falta + p.s.mas, 1)) * 1.12;
+    const X = i => L + (i + .5) * (W - L - Rr) / pts.length, Y = v => T + (H - T - B) * (1 - v / hi), bw = Math.min(48, (W - L - Rr) / pts.length * .7);
+    let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    for (let k = 0; k <= 4; k++) { const v = hi * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" class="gr"/><text x="${L - 6}" y="${y + 3.5}" class="ax" text-anchor="end">${nf0.format(v)}</text>`; }
+    const paso = Math.max(1, Math.ceil(pts.length / Math.max(4, Math.floor((W - L - Rr) / 34))));
+    pts.forEach((p, i) => {
+      if (i % paso === 0 || i === pts.length - 1) s += `<text x="${X(i)}" y="${H - 8}" class="ax" text-anchor="middle">${p.et}</text>`;
+      let base = 0; const capa = (v, c) => { if (v <= 0) return; s += `<rect x="${X(i) - bw / 2}" y="${Y(base + v)}" width="${bw}" height="${Math.max(0, Y(base) - Y(base + v) - (base ? 1 : 0))}" fill="${c}"/>`; base += v; };
+      capa(p.s.env, AB_COL.env); capa(p.s.rec, AB_COL.rec); capa(p.s.stk, AB_COL.stk); capa(p.s.envs, AB_COL.envs); capa(p.s.rech, AB_COL.rech); capa(p.s.prog, AB_COL.prog);
+      if (p.s.fill != null && (pts.length <= 16 || i % paso === 0)) s += `<text x="${X(i)}" y="${Y(base) - 6}" class="vl" text-anchor="middle" fill="${abColFill(p.s.fill)}">${nf0.format(p.s.fill * 100)}%</text>`;
+    });
+    s += `</svg>`; box.innerHTML = s;
+    const svg = box.firstChild;
+    svg.addEventListener("mousemove", e => { const rx = e.clientX - svg.getBoundingClientRect().left; let bi = 0, bd = 1e9; pts.forEach((p, i) => { const d = Math.abs(X(i) - rx); if (d < bd) { bd = d; bi = i; } });
+      const p = pts[bi], s2 = p.s;
+      kpiTip.show(`<b>${titulo}</b><div class="s">${p.largo}</div><table>${tipFila("Pallets pedidos", nf0.format(s2.ped))}${tipFila("Llegaron", nf0.format(s2.env))}${tipFila("Cumplimiento", abFill(s2.fill))}`
+        + `${tipFila("Recortados", nf0.format(s2.rec))}${tipFila("Anulados", nf0.format(s2.stk))}${tipFila("No retirados (NR)", nf0.format(s2.envs))}${tipFila("Rechazados", nf0.format(s2.rech))}`
+        + `${s2.mas ? tipFila("Mandaron de más", nf0.format(s2.mas)) : ""}${s2.prog ? tipFila("Programados (todavía no)", nf0.format(s2.prog)) : ""}</table>`, e); });
+    svg.addEventListener("mouseleave", () => kpiTip.hide());
+  };
+  new ResizeObserver(() => dibujar()).observe(box);
+  const ley = el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px"},
+    ...[...AB_CAT, ["prog", "Programado (todavía no despachado)"]].map(([k, t]) => el("span", {}, el("i", {style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${AB_COL[k]};margin-right:5px`}), t)));
+  return el("div", {}, box, ley);
+}
+// ranking horizontal de artículos (clic = filtrar por ese SKU)
+function abRanking(items, {valor, fmt, color, sub}) {
+  const max = Math.max(1, ...items.map(valor));
+  return el("div", {class: "abrank"}, ...items.map(it => el("div", {class: "abfila", title: "Clic para ver solo este artículo", onclick: () => { ST.abSku = ST.abSku === it.sku ? null : it.sku; refrescar(); }},
+    el("div", {class: "abnom"}, el("b", {}, it.sku), " ", it.det),
+    el("div", {class: "abbar"}, el("i", {style: `width:${(valor(it) / max * 100).toFixed(1)}%;background:${typeof color === "function" ? color(it) : color}`})),
+    el("div", {class: "abval"}, fmt(it), sub ? el("span", {class: "nota", style: "margin:0 0 0 6px"}, sub(it)) : null))));
+}
+function abAgrupar(fs, key) {
+  const m = new Map();
+  for (const x of fs) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+  return [...m.entries()].map(([k, xs]) => ({k, xs, s: abSuma(xs), sku: xs[0].sku, det: xs.reduce((a, x) => x.det.length > a.length ? x.det : a, "")}));
+}
+function abBloqueUN(fs, key, titulo) {
+  const g = abAgrupar(fs, key).filter(x => x.s.ped > 0).sort((a, b) => b.s.ped - a.s.ped);
+  return el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, titulo),
+    tablaSimple(["", "Pedidos", "Llegaron", "Faltaron", "Cumplimiento", ""], g.map(x => [x.k, nf0.format(x.s.ped), nf0.format(x.s.env), nf0.format(x.s.falta), el("b", {style: `color:${abColFill(x.s.fill)}`}, abFill(x.s.fill)),
+      el("div", {class: "abbar", style: "width:120px"}, el("i", {style: `width:${((x.s.fill || 0) * 100).toFixed(1)}%;background:${abColFill(x.s.fill)}`}))]), 320));
+}
+const AB_AYUDA = [["De dónde sale", "De la planilla “ABASTECIMIENTO 2026” (una hoja por mes). Se lee directo de Google Sheets cada vez que abrís la pestaña; “Releer planilla” la vuelve a leer."],
+  ["Pedido y llegado", "Pedido = “Pallets originales” (columna L) si está cargada; si está vacía, lo pedido es lo mismo que “Pallets” (columna G). Llegó = “Pallets” (columna G) de las solicitudes que no fueron anuladas, retenidas ni rechazadas (facturadas, despachadas o en facturación)."],
+  ["Lo que no vino", "Se separa por motivo: recortado (mandaron menos de lo pedido), anulado (falta de stock en la planta u otro motivo), no retirado (NR: falta de envases, error de SKU) y rechazado o no buscado por nosotros."],
+  ["Lo que no se cuenta", "Las solicitudes “clonadas” o “no adelantadas” se pasaron a otra fecha: la copia nueva es la que cuenta (las de simulación tampoco cuentan). Las que tienen fecha de despacho futura son “programadas” y no entran en el cumplimiento."],
+  ["Cumplimiento", "Pallets que llegaron (sin contar lo mandado de más) / pallets pedidos. Verde ≥ 95%, amarillo 85–95%, rojo < 85%."],
+  ["Tip", "Tocá un artículo en los rankings o en la tabla para ver solo ese SKU y sus solicitudes. Los filtros de UN, origen y el buscador cambian toda la página."]];
+PAGINAS.abas = {t: "ABASTECIMIENTO 2026", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...AB_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  if (!AB.d && !AB.error) { cargarAbas(); p.append(el("div", {class: "card"}, "Leyendo la planilla de abastecimiento…")); return p; }
+  if (AB.error && !AB.d) { p.append(el("div", {class: "card"}, AB.error, " ", el("button", {class: "btn", onclick: () => cargarAbas(true)}, "Reintentar"))); return p; }
+  const meses = AB.d.meses, ultMes = meses[meses.length - 1];
+  if (ST.abMes == null) ST.abMes = ultMes;
+  if (ST.abMes !== "todo" && !meses.includes(ST.abMes)) ST.abMes = ultMes;
+  const negs = [...new Set(AB.d.filas.map(x => x.neg))].sort(), cens = [...new Set(AB.d.filas.map(x => x.cen))].sort();
+  const sel = (ops, val, set, todos) => { const s = el("select", {class: "inp", style: "min-width:0"}, el("option", {value: ""}, todos), ...ops.map(o => el("option", {value: o, selected: o === val ? true : null}, o)));
+    s.addEventListener("change", () => { set(s.value || null); refrescar(); }); return s; };
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"},
+    el("b", {class: "lb"}, "Período"), seg([...meses.map(m => [m, mesTxt(m)]), ["todo", "Todo " + AB_ANIO]], ST.abMes, v => { ST.abMes = v; }),
+    sel(negs, ST.abNeg, v => ST.abNeg = v, "Todas las UN"), sel(cens, ST.abCen, v => ST.abCen = v, "Todos los orígenes"),
+    tzBuscador("SKU, descripción o solicitud", ST.abQ, v => { ST.abQ = v; }),
+    ST.abSku ? el("button", {class: "btn", onclick: () => { ST.abSku = null; refrescar(); }}, `✕ solo SKU ${ST.abSku}`) : null,
+    el("span", {style: "flex:1"}),
+    el("span", {class: "nota", style: "margin:0"}, AB.cargando ? "actualizando…" : `leído ${AB.t.toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"})}`),
+    el("button", {class: "btn", onclick: () => cargarAbas(true)}, "🔄 Releer planilla"),
+    el("a", {class: "btn", href: AB_LINK, target: "_blank", rel: "noopener"}, "Abrir planilla")));
+  const fs = abFiltrar(), S = abSuma(fs);
+  if (!fs.length) { p.append(el("div", {class: "card"}, "No hay solicitudes con esos filtros.")); return p; }
+  const hlPal = S.env > 0 ? S.hl / S.env : 0;
+  p.append(el("div", {class: "tiles"},
+    tile("Pallets pedidos", nf0.format(S.ped), `${nf0.format(S.n)} solicitudes`),
+    tile("Pallets que llegaron", nf0.format(S.env), `${nf0.format(S.hl)} HL · ${nf0.format(S.bu)} bultos`),
+    tile("Cumplimiento", el("span", {style: `color:${abColFill(S.fill)}`}, abFill(S.fill)), "llegó / pedido (en pallets)"),
+    tile("Pallets que no vinieron", nf0.format(S.falta), S.ped ? `${fPct(S.falta / S.ped)} de lo pedido` + (hlPal ? ` · ≈ ${nf0.format(S.falta * hlPal)} HL` : "") : ""),
+    tile("Mandaron de más", nf0.format(S.mas), "pallets por encima de lo pedido"),
+    S.prog ? tile("Programados", nf0.format(S.prog), "pallets con fecha de despacho futura") : null));
+  // evolución: por mes (Todo) o por día (un mes)
+  const porMes = ST.abMes === "todo";
+  const grp = abAgrupar(fs, x => porMes ? x.mes : x.f).sort((a, b) => a.k < b.k ? -1 : 1);
+  const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+  const pts = grp.map(g => ({s: g.s, et: porMes ? mesTxt(g.k) : String(+g.k.slice(8)), largo: porMes ? mesTxtLargo(g.k) : `${DIAS[new Date(g.k + "T12:00").getDay()]} ${fYmd(g.k.replace(/-/g, ""))}`}));
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0"}, porMes ? "Pallets por mes: qué llegó y qué faltó" : "Pallets por día de despacho: qué llegó y qué faltó"),
+    el("div", {class: "nota", style: "margin:2px 0 0"}, "El % arriba de cada barra es el cumplimiento. Pasá el mouse para ver el detalle."), abGrafPeriodos(pts, "Abastecimiento")));
+  // motivos
+  const mot = [["rec", S.rec], ["stk", S.stk], ["envs", S.envs], ["rech", S.rech]].filter(x => x[1] > 0);
+  const totM = mot.reduce((a, x) => a + x[1], 0);
+  const porSku = abAgrupar(fs, x => x.sku);
+  const bajan = porSku.filter(x => x.s.falta > 0).sort((a, b) => b.s.falta - a.s.falta).slice(0, 15);
+  const llegan = porSku.filter(x => x.s.env > 0).sort((a, b) => b.s.env - a.s.env).slice(0, 15);
+  p.append(el("div", {class: "grid g2"},
+    el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Lo que más nos bajan (pallets que no vinieron)"),
+      bajan.length ? abRanking(bajan, {valor: x => x.s.falta, fmt: x => nf0.format(x.s.falta), color: x => x.s.stk >= x.s.rec ? AB_COL.stk : AB_COL.rec,
+        sub: x => `de ${nf0.format(x.s.ped)} · ${abFill(x.s.fill)}`}) : el("div", {class: "nota"}, "No faltó nada 🎉"),
+      el("div", {class: "nota"}, "Rojo: falta sobre todo por anulaciones · naranja: sobre todo por recortes. Clic en un artículo para ver solo ese.")),
+    el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Lo que más llega (pallets)"),
+      abRanking(llegan, {valor: x => x.s.env, fmt: x => nf0.format(x.s.env), color: x => abColFill(x.s.fill), sub: x => abFill(x.s.fill)}),
+      el("div", {class: "nota"}, "El color de la barra es el cumplimiento del artículo: verde ≥ 95%, amarillo 85–95%, rojo < 85%."))));
+  p.append(el("div", {class: "grid g2"},
+    el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "¿Por qué faltó?"),
+      totM ? el("div", {}, el("div", {class: "abstack"}, ...mot.map(([k, v]) => el("i", {title: `${AB_CAT.find(c => c[0] === k)[1]}: ${nf0.format(v)} pallets`, style: `width:${(v / totM * 100).toFixed(2)}%;background:${AB_COL[k]}`}))),
+        tablaSimple(["Motivo", "Pallets", "%"], mot.map(([k, v]) => [el("span", {}, el("i", {style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${AB_COL[k]};margin-right:6px`}), AB_CAT.find(c => c[0] === k)[1]), nf0.format(v), fPct(v / totM)]), 220))
+        : el("div", {class: "nota"}, "No faltó nada en el período.")),
+    abBloqueUN(fs, x => x.neg, "Cumplimiento por unidad de negocio")));
+  p.append(el("div", {class: "grid g2"}, abBloqueUN(fs, x => x.cen, "Cumplimiento por centro de origen"),
+    (() => { const o = abAgrupar(fs.filter(x => x.obs), x => x.obs).sort((a, b) => b.xs.length - a.xs.length).slice(0, 10);
+      return el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Control en depósito (columna Observaciones)"),
+        tablaSimple(["Observación", "Solicitudes", "Pallets (col. G)"], o.map(x => [x.k, nf0.format(x.xs.length), nf0.format(x.xs.reduce((a, y) => a + y.pal, 0))]), 320)); })()));
+  // detalle por artículo
+  const art = porSku.filter(x => x.s.ped > 0 || x.s.prog > 0).sort((a, b) => b.s.falta - a.s.falta || b.s.ped - a.s.ped);
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px"}, el("h3", {style: "margin:0"}, "Detalle por artículo"), el("span", {style: "flex:1"}),
+      el("button", {class: "btn", onclick: () => csvDescarga(`abastecimiento_${ST.abMes}.csv`, ["Mes", "Fecha despacho", "Solicitud", "Negocio", "Centro de origen", "SKU", "Detalle", "Pallets pedidos", "Pallets enviados", "Pallets que faltaron", "Pallets de más", "Bultos", "HL", "Estado", "Tipo", "Observaciones"],
+        fs.map(x => [x.mes, x.f, x.sol, x.neg, x.cen, x.sku, x.det, x.ped, x.env, x.falta, x.mas, x.bu, x.hl, x.est, {ok: "llegó", prog: "programado", reprog: "reprogramado (no cuenta)", stk: "anulado", envs: "no retirado (NR)", rech: "rechazado / no buscado"}[x.tipo], x.obs]))}, "Descargar solicitudes (CSV)")),
+    tablaSimple(["SKU", "Artículo", "Solicitudes", "Pedidos", "Llegaron", "Recortados", "Anulados", "NR", "Rechaz.", "De más", "Cumplimiento"],
+      art.map(x => [el("a", {href: "#", onclick: e => { e.preventDefault(); ST.abSku = ST.abSku === x.sku ? null : x.sku; refrescar(); }}, x.sku), x.det, nf0.format(x.s.n), nf0.format(x.s.ped), nf0.format(x.s.env),
+        x.s.rec ? nf0.format(x.s.rec) : "", x.s.stk ? nf0.format(x.s.stk) : "", x.s.envs ? nf0.format(x.s.envs) : "", x.s.rech ? nf0.format(x.s.rech) : "", x.s.mas ? nf0.format(x.s.mas) : "",
+        el("b", {style: `color:${abColFill(x.s.fill)}`}, abFill(x.s.fill))]), 480)));
+  if (ST.abSku) p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, `Solicitudes del SKU ${ST.abSku}`),
+    tablaSimple(["Fecha", "Solicitud", "Origen", "Pedidos", "Enviados", "Estado", "Observaciones"], fs.filter(x => x.sku === ST.abSku).sort((a, b) => a.f < b.f ? -1 : 1)
+      .map(x => [fYmd(x.f.replace(/-/g, "")), x.sol, x.cen, nf0.format(x.ped), nf0.format(x.env), x.est, x.obs]), 360)));
+  return p;
+}};
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Ingresos & acciones", ks: ["acc", "abas"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
