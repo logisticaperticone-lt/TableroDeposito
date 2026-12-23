@@ -293,7 +293,7 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .card>h3{padding-right:70px}
 
 .abrank{display:flex;flex-direction:column;gap:5px}
-.abfila{display:grid;grid-template-columns:minmax(150px,1.3fr) 1fr auto;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;padding:2px 4px;border-radius:5px}
+.abfila{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr) 150px;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;padding:2px 4px;border-radius:5px}
 .abfila:hover{background:#f2f4f7}
 .abnom{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .abbar{height:12px;background:#eef0f3;border-radius:6px;overflow:hidden}
@@ -301,6 +301,12 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .abval{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
 .abstack{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:4px 0 10px}
 .abstack i{display:block;height:100%}
+.abseg{display:flex;height:16px}
+.abseg i{border-radius:0;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center;overflow:hidden;white-space:nowrap}
+.abseg i:first-child{border-radius:6px 0 0 6px}
+.abseg i:last-child{border-radius:0 6px 6px 0}
+.abseg i:only-child{border-radius:6px}
+.abseg i+i{border-left:1px solid #fff}
 </style>
 </head>
 <body>
@@ -3953,11 +3959,15 @@ function abGrafPeriodos(pts, titulo) {
   return el("div", {}, box, ley);
 }
 // ranking horizontal de artículos (clic = filtrar por ese SKU)
-function abRanking(items, {valor, fmt, color, sub}) {
+function abRanking(items, {valor, fmt, color, sub, partes}) {
   const max = Math.max(1, ...items.map(valor));
+  const barra = it => { const ps = partes ? partes(it).filter(x => x[0] > 0) : null;
+    if (!ps) return el("div", {class: "abbar"}, el("i", {style: `width:${(valor(it) / max * 100).toFixed(1)}%;background:${typeof color === "function" ? color(it) : color}`}));
+    return el("div", {class: "abbar abseg"}, ...ps.map(([v, c, t]) => { const w = v / max * 100;
+      return el("i", {title: `${t}: ${nf0.format(v)} pallets`, style: `width:${w.toFixed(2)}%;background:${c}`}, w >= 6 ? nf0.format(v) : ""); })); };
   return el("div", {class: "abrank"}, ...items.map(it => el("div", {class: "abfila", title: "Clic para ver solo este artículo", onclick: () => { ST.abSku = ST.abSku === it.sku ? null : it.sku; refrescar(); }},
     el("div", {class: "abnom"}, el("b", {}, it.sku), " ", it.det),
-    el("div", {class: "abbar"}, el("i", {style: `width:${(valor(it) / max * 100).toFixed(1)}%;background:${typeof color === "function" ? color(it) : color}`})),
+    barra(it),
     el("div", {class: "abval"}, fmt(it), sub ? el("span", {class: "nota", style: "margin:0 0 0 6px"}, sub(it)) : null))));
 }
 function abAgrupar(fs, key) {
@@ -4022,9 +4032,10 @@ PAGINAS.abas = {t: "ABASTECIMIENTO 2026", sinFiltros: true, r() {
   const llegan = porSku.filter(x => x.s.env > 0).sort((a, b) => b.s.env - a.s.env).slice(0, 15);
   p.append(el("div", {class: "grid g2"},
     el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Lo que más nos bajan (pallets que no vinieron)"),
-      bajan.length ? abRanking(bajan, {valor: x => x.s.falta, fmt: x => nf0.format(x.s.falta), color: x => x.s.stk >= x.s.rec ? AB_COL.stk : AB_COL.rec,
+      bajan.length ? abRanking(bajan, {valor: x => x.s.falta, fmt: x => nf0.format(x.s.falta),
+        partes: x => ["rec", "stk", "envs", "rech"].map(k => [x.s[k], AB_COL[k], AB_CAT.find(c => c[0] === k)[1]]),
         sub: x => `de ${nf0.format(x.s.ped)} · ${abFill(x.s.fill)}`}) : el("div", {class: "nota"}, "No faltó nada 🎉"),
-      el("div", {class: "nota"}, "Rojo: falta sobre todo por anulaciones · naranja: sobre todo por recortes. Clic en un artículo para ver solo ese.")),
+      el("div", {class: "nota", style: "display:flex;gap:12px;flex-wrap:wrap;align-items:center"}, "Motivo:", ...AB_CAT.slice(1).map(([k, t]) => el("span", {}, el("i", {style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${AB_COL[k]};margin-right:5px`}), t)), "· clic en un artículo para ver solo ese")),
     el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Lo que más llega (pallets)"),
       abRanking(llegan, {valor: x => x.s.env, fmt: x => nf0.format(x.s.env), color: x => abColFill(x.s.fill), sub: x => abFill(x.s.fill)}),
       el("div", {class: "nota"}, "El color de la barra es el cumplimiento del artículo: verde ≥ 95%, amarillo 85–95%, rojo < 85%."))));
