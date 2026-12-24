@@ -3882,7 +3882,7 @@ function abHoja(h, mes, R, hoy) {
   const cab = R[0] || [], ix = (...ps) => cab.findIndex(x => ps.some(p => norm(x).startsWith(p)));
   const iPal = cab.findIndex(x => /^PALLETS(?! ORIG)/.test(norm(x))), iOrig = ix("PALLETS ORIG");
   const c = {sol: ix("SOLICITUD"), f: ix("DESPACHO"), neg: ix("NEGOCIO"), cen: ix("CENTRO", "UBICACION DE INICIO"), sku: ix("SKU"), det: ix("DETALLE"),
-    bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV"), dt: cab.findIndex(x => norm(x) === "DT")};
+    bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV"), dt: cab.findIndex(x => /^DT\b/.test(norm(x)))};
   const filas = [];
   for (const r of R.slice(1)) {
     const f = abFecha(r[c.f]), sku = parseInt(r[c.sku], 10);
