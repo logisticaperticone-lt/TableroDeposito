@@ -4685,6 +4685,38 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
     Object.values(F).some(Boolean) ? el("button", {class: "limpiar", onclick: () => { ST.t1F = {}; refrescar(); }}, "Limpiar filtros") : null, el("span", {style: "flex:1"}),
     el("span", {class: "nota", style: "margin:0"}, `Planilla leída ${T1.t.toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"})} · ${nf0.format(todos.length)} camiones en ${meses.length} meses`),
     el("button", {class: "btn", onclick: () => cargarT1(true)}, "Releer planilla")));
+  // ---- buscador (todo el año, en Interplantas y en Abastecimiento)
+  const busRes = el("div");
+  const buscar = () => {
+    const q = (ST.t1Bus || "").trim(), qd = q.replace(/\D/g, "").replace(/^0+/, ""), qp = norm(q).replace(/\s/g, ""); busRes.replaceChildren();
+    if (q.length < 3) return;
+    if (AB.d) t1Wps(todos);
+    const hh = ms => ms == null ? "–" : new Date(ms).toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"});
+    const cerca = (a, b) => a.length === b.length && [...a].filter((ch, i) => ch !== b[i]).length === 1;
+    const enInt = x => (qd.length >= 4 && (x.tri.some(t => String(t).includes(qd)) || x.triTxt.replace(/\D/g, "").includes(qd))) || (qp.length >= 3 && /[A-Z]/.test(qp) && x.pat.includes(qp));
+    const enAb = r => qd.length >= 4 && r.dt.some(t => String(t).includes(qd));
+    let ints = todos.filter(enInt), abs = (AB.d?.filas || []).filter(enAb), aprox = false;
+    if (!ints.length && !abs.length && qd.length >= 6) { aprox = true;   // sin coincidencia exacta: números con un dígito distinto
+      const cand = t => { const s = String(t); return cerca(s, qd) || cerca(s, "4" + qd) || cerca(s.slice(-qd.length), qd); };
+      ints = todos.filter(x => x.tri.some(cand)); abs = (AB.d?.filas || []).filter(r => r.dt.some(cand)); }
+    const tit = aprox ? `No hay ningún TR/DT con “${q}”. Parecidos (un dígito distinto):` : `Resultados para “${q}”:`;
+    busRes.append(el("div", {class: "nota", style: "margin:6px 0 4px;font-weight:700"}, tit));
+    busRes.append(el("div", {style: "font-weight:700;margin:6px 0 2px"}, `Interplantas (${ints.length})`),
+      ints.length ? tablaSimple(["Fecha", "Patente", "Chofer", "Transporte", "TR ingreso", "Llegada", "Descarga", "Salida", "Pallets (abast.)", "Fila"],
+        ints.slice(0, 50).map(x => [fechaCorta(x.f), el("b", {}, x.pat), x.cho, x.tr, x.triTxt || "–", hh(x.lleg), `${hh(x.ini)}–${hh(x.fin)}`, hh(x.sal), x.wps ? nf0.format(x.wps.pal) : (x.wpsMot ? el("span", {title: x.wpsMot, style: "cursor:help"}, "sin cruzar ⓘ") : "–"), String(x.i)]), 220)
+        : el("div", {class: "nota"}, "No aparece en la hoja Interplantas."));
+    const porSol = new Map(); for (const r of abs) { const k = r.dt.join("-") + "|" + r.sol; if (!porSol.has(k)) porSol.set(k, []); porSol.get(k).push(r); }
+    busRes.append(el("div", {style: "font-weight:700;margin:8px 0 2px"}, `Abastecimiento (${porSol.size} ${porSol.size === 1 ? "viaje" : "viajes"}, ${abs.length} renglones)`),
+      abs.length ? tablaSimple(["Hoja", "Despacho", "Solicitud", "DT", "Centro", "SKU", "Descripción", "Pallets", "Bultos", "Estado", "Observaciones"],
+        abs.slice(0, 80).map(r => [r.hoja, fechaCorta(r.f), r.sol, r.dt.join(" / "), r.cen, String(r.sku), r.det, nf0.format(r.pal), nf0.format(r.bu), r.est, r.obs]), 260)
+        : el("div", {class: "nota"}, AB.d ? "No aparece en la planilla de abastecimiento." : "Leyendo la planilla de abastecimiento…"));
+  };
+  let tBus = null;
+  const inpBus = el("input", {class: "inp", type: "search", placeholder: "Buscar TR / DT / patente…", style: "min-width:240px", value: ST.t1Bus || "",
+    oninput: e => { ST.t1Bus = e.target.value; clearTimeout(tBus); tBus = setTimeout(buscar, 300); }});
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "🔎 Buscador"), inpBus,
+    el("span", {class: "nota", style: "margin:0"}, "Busca en todo el año, en la hoja Interplantas (TR INGRESO o patente) y en la planilla de abastecimiento (DT). Si no hay coincidencia exacta, muestra los números con un dígito distinto.")), busRes));
+  buscar();
   // ---- WPS del mes
   const wpsM = AB.d ? t1Wps(dm) : [], wpsPal = wpsM.length ? wpsM.reduce((a, x) => a + x.wps.pal, 0) / wpsM.length : null;
   const wpsTn = wpsM.filter(x => x.wps.tn != null), tnProm = wpsTn.length ? wpsTn.reduce((a, x) => a + x.wps.tn, 0) / wpsTn.length : null;
