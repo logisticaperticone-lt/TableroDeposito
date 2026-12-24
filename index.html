@@ -3882,7 +3882,7 @@ function abHoja(h, mes, R, hoy) {
   const cab = R[0] || [], ix = (...ps) => cab.findIndex(x => ps.some(p => norm(x).startsWith(p)));
   const iPal = cab.findIndex(x => /^PALLETS(?! ORIG)/.test(norm(x))), iOrig = ix("PALLETS ORIG");
   const c = {sol: ix("SOLICITUD"), f: ix("DESPACHO"), neg: ix("NEGOCIO"), cen: ix("CENTRO", "UBICACION DE INICIO"), sku: ix("SKU"), det: ix("DETALLE"),
-    bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV")};
+    bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV"), dt: cab.findIndex(x => norm(x) === "DT")};
   const filas = [];
   for (const r of R.slice(1)) {
     const f = abFecha(r[c.f]), sku = parseInt(r[c.sku], 10);
@@ -3891,7 +3891,7 @@ function abHoja(h, mes, R, hoy) {
     const ped = tipo === "reprog" ? 0 : (o != null ? o : pal);
     const env = tipo === "ok" || tipo === "prog" ? pal : 0;
     filas.push({hoja: h, mes, f, sol: r[c.sol] || "", neg: (r[c.neg] || "").trim() || "s/d", cen: (r[c.cen] || "").trim() || "s/d", sku, det: (r[c.det] || "").trim(),
-      pal, orig: o, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), tipo, ped, env,
+      pal, orig: o, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number), tipo, ped, env,
       falta: tipo === "prog" || tipo === "reprog" ? 0 : Math.max(0, ped - env), mas: tipo === "ok" ? Math.max(0, env - ped) : 0});
   }
   return filas;
@@ -3988,7 +3988,7 @@ const AB_AYUDA = [["De dónde sale", "De la planilla “ABASTECIMIENTO 2026” (
   ["Lo que no se cuenta", "Las solicitudes “clonadas” o “no adelantadas” se pasaron a otra fecha: la copia nueva es la que cuenta (las de simulación tampoco cuentan). Las que tienen fecha de despacho futura son “programadas” y no entran en el cumplimiento."],
   ["Cumplimiento", "Pallets que llegaron (sin contar lo mandado de más) / pallets pedidos. Verde ≥ 95%, amarillo 85–95%, rojo < 85%."],
   ["Tip", "Tocá un artículo en los rankings o en la tabla para ver solo ese SKU y sus solicitudes. Los filtros de UN, origen y el buscador cambian toda la página."]];
-PAGINAS.abas = {t: "ABASTECIMIENTO 2026", sinFiltros: true, r() {
+PAGINAS.abas = {t: "Abastecimiento", sinFiltros: true, r() {
   const p = el("div");
   p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...AB_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
   if (!AB.d && !AB.error) { cargarAbas(); p.append(el("div", {class: "card"}, "Leyendo la planilla de abastecimiento…")); return p; }
@@ -4451,7 +4451,312 @@ PAGINAS.ped = {t: "Gestión de pedidos", sinFiltros: true, r() {
   p.append(pdPanelCfg());
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Ingresos & acciones", ks: ["acc", "abas", "ped"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ 6.3 TIEMPO DE CICLO DEL CAMIÓN T1 (subpestaña de Gestión de Abastecimiento)
+// Lee la hoja "Interplantas" de la planilla pública SIC INTERPLANTAS 2026 (guardia/verificador: llegada, descarga, salida de cada
+// camión de planta). ATCT = permanencia en el predio (llegada → salida), estratificado en espera, descarga y salida/carga de envases.
+// WPS (peso por viaje) = cruce del TR INGRESO con el DT de la planilla ABASTECIMIENTO 2026 (pallets, HL, bultos) × peso por bulto
+// de Chess (deposito_docs/stock_api.peso). Metas y plan de acción: deposito_config/t1_cfg (los editan los admins).
+const T1_ID = "1ZoyxCdlJCz40Yl13XILkTX5EdcuDYh1V8XiPwEf8DDg";
+const T1_URL = () => `https://docs.google.com/spreadsheets/d/${T1_ID}/gviz/tq?tqx=out:csv&sheet=Interplantas&headers=1&_=${Date.now()}`;
+const T1 = {d: null, cargando: false, error: null, t: null, cfg: null, cfgListo: false, peso: null};
+const T1_META = {perm: 8, desc: 45, enDia: 0.95, ventana: 0.7, wps: 26};
+const T1_COL = {esp: "#9fb8d9", desc: "#3b6fb6", sal: "#e08a00", ok: "#2fae6b", mal: "#d64545", tard: "#e08a00"};
+const t1Min = s => { const m = String(s || "").match(/(\d{1,2})\s*[:;.,]+\s*(\d{2})/); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+const t1Dia = s => { const m = String(s || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m || +m[3] < 2025 || +m[3] > 2027) return null;
+  const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getDate() === +m[1] ? d : null; };
+const t1At = (d, m) => d.getTime() + m * 60000;
+const t1Transp = s => { const n = norm(s); return /VALDES/.test(n) ? "A. VALDES" : /SIER/.test(n) ? "EXPRESO LAS SIERRAS" : /^R\s*D\s*V/.test(n) ? "R D V" : n || "s/d"; };
+const t1Origen = s => { const n = norm(s); return /M[A-Z]*DOZA|^MZA/.test(n) ? "MENDOZA" : /CAMAP|CAMPANA/.test(n) ? "CAMPANA" : /MATANZA/.test(n) ? "LA MATANZA" : n || "s/d"; };
+const t1Prod = s => { const n = norm(s); return /CER|CVZ/.test(n) ? "Cerveza" : /GASEO/.test(n) ? "Gaseosas" : /AGUA/.test(n) ? "Aguas" : /HELAD|POP/.test(n) ? "POP / heladeras" : n ? "MKTP / otros" : "s/d"; };
+const t1Tipo = s => { const n = norm(s); return /BARANDA/.test(n) ? "Baranda volcable" : /LONA/.test(n) ? "Lona" : /IDER|ISER|SIDF/.test(n) ? "Sider" : "s/d"; };
+const t1EnVentana = c => { const w = c.dia.getDay(); return (w >= 1 && w <= 5 && c.mLleg <= 930) || (w === 6 && c.mLleg <= 690); };
+function t1Parse(R) {
+  const cab = R[0] || [], ix = (...ps) => cab.findIndex(x => ps.some(p => norm(x).startsWith(p)));
+  const c = {f: ix("FECHA"), pat: ix("PATENTE"), cho: ix("CHOFER"), tr: ix("TRANSPORTE"), lle: ix("HORA LLEGADA"), tri: ix("TR INGRESO"), var: ix("VARIEDAD"), ori: ix("ORIGEN"),
+    prod: cab.findIndex(x => norm(x) === "PRODUCTO"), fs: ix("FECHA SALIDA"), hs: ix("HORARIO SALIDA"), tipo: ix("TIPO CAMION"), ini: ix("COMIENZO DESCARGA"), fin: ix("FIN DESCARGA"),
+    vac: ix("VACIO"), amb: ix("AMBAR"), ara: ix("ARACELLI"), ste: ix("STELLA"), bar: ix("BARRILES"), chep: ix("CHEP"), obs: ix("OBSERVACION")};
+  const out = [];
+  R.slice(1).forEach((r, i) => {
+    const dia = t1Dia(r[c.f]), mLleg = t1Min(r[c.lle]); if (!dia) return;
+    const lleg = mLleg != null ? t1At(dia, mLleg) : null, ds = t1Dia(r[c.fs]), ms = t1Min(r[c.hs]);
+    let sal = ds && ms != null ? t1At(ds, ms) : null;
+    if (sal != null && (lleg == null || sal < lleg - 3600000 || sal > lleg + 4 * 864e5)) sal = null;
+    // el registro trae solo la hora de descarga: se toma el primer día (desde la llegada) que cae entre la llegada y la salida
+    const ubicar = (m, ref) => { if (m == null || ref == null) return null;
+      for (let k = 0; k < 4; k++) { const d = new Date(dia); d.setDate(d.getDate() + k); const x = t1At(d, m);
+        if (x >= ref - 1800000 && (sal == null || x <= sal + 1800000)) return x; } return null; };
+    const ini = ubicar(t1Min(r[c.ini]), lleg), fin = ubicar(t1Min(r[c.fin]), ini);
+    const min = (a, b) => a != null && b != null ? Math.max(0, (b - a) / 60000) : null;
+    const env = ["amb", "ara", "ste", "bar"].reduce((a, k) => a + (abNum(r[c[k]]) || 0), 0);
+    const tri = String(r[c.tri] || "").match(/\d{6,}/g) || [];
+    out.push({i: i + 2, dia, mes: `${dia.getFullYear()}-${String(dia.getMonth() + 1).padStart(2, "0")}`, f: dia.toLocaleDateString("sv-SE"),
+      pat: norm(r[c.pat]).replace(/\s/g, "") || "s/d", cho: (r[c.cho] || "").trim(), tr: t1Transp(r[c.tr]), ori: t1Origen(r[c.ori]), prod: t1Prod(r[c.prod]),
+      varP: (r[c.var] || "").trim(), tipo: t1Tipo(r[c.tipo]), tri: tri.map(Number), mLleg, lleg, ini, fin, sal,
+      esp: min(lleg, ini), desc: min(ini, fin), post: min(fin, sal), perm: min(lleg, sal),
+      vacio: /^SI/.test(norm(r[c.vac])) ? true : /^NO/.test(norm(r[c.vac])) ? false : null, env, chep: abNum(r[c.chep]) || 0, obs: (r[c.obs] || "").trim()});
+  });
+  for (const x of out) { x.ventana = x.mLleg != null && t1EnVentana(x); x.enDia = x.fin != null && new Date(x.fin).toDateString() === x.dia.toDateString();
+    x.completo = x.lleg != null && x.ini != null && x.fin != null && x.sal != null && x.desc <= 720 && x.perm <= 96 * 60; }
+  return out;
+}
+async function cargarT1(forzar) {
+  if (T1.cargando || (T1.d && !forzar)) return;
+  T1.cargando = true; T1.error = null; refrescar();
+  try {
+    const r = await fetch(T1_URL()); if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = t1Parse(abCsv(await r.text()));
+    if (!d.length) throw new Error("la hoja Interplantas vino vacía (¿sigue compartida con “cualquier persona con el enlace”?)");
+    T1.d = d; T1.t = new Date();
+  } catch (e) { T1.error = "SIC Interplantas: " + e.message; }
+  T1.cargando = false; refrescar();
+}
+async function cargarT1Cfg() {
+  if (T1.cfgListo || LOCAL()) { T1.cfgListo = true; return; }
+  const {fs, db} = FB;
+  const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { return null; } };
+  const [cfg, sapi] = await Promise.all([get(COL_CFG, "t1_cfg"), PD.sapi ? PD.sapi : get(COL_DEP, "stock_api")]);
+  T1.cfg = cfg; T1.peso = sapi?.peso || null; T1.cfgListo = true; refrescar();
+}
+const t1Metas = () => ({...T1_META, ...(T1.cfg?.metas || {})});
+const t1Prom = (xs, k) => { const v = xs.map(x => x[k]).filter(v => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const t1Hs = m => m == null ? "–" : `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, "0")} h`;
+const t1Mn = m => m == null ? "–" : `${nf0.format(Math.round(m))} min`;
+function t1Res(xs) {
+  const comp = xs.filter(x => x.completo), ven = xs.filter(x => x.ventana);
+  return {n: xs.length, comp: comp.length, cob: xs.length ? comp.length / xs.length : null,
+    perm: t1Prom(comp, "perm"), esp: t1Prom(comp, "esp"), desc: t1Prom(xs.filter(x => x.desc != null && x.desc <= 720), "desc"), post: t1Prom(comp, "post"),
+    ventana: xs.length ? ven.length / xs.length : null, enDia: ven.length ? ven.filter(x => x.enDia).length / ven.length : null, enDiaTot: xs.length ? xs.filter(x => x.enDia).length / xs.length : null,
+    permVen: t1Prom(ven.filter(x => x.completo), "perm"), vacios: xs.filter(x => x.vacio === true).length, conEnv: xs.filter(x => x.vacio === false).length,
+    postEnv: t1Prom(comp.filter(x => x.vacio === false), "post"), postVac: t1Prom(comp.filter(x => x.vacio === true), "post")};
+}
+// WPS: cada camión con su(s) DT de la planilla de abastecimiento → pallets, HL, bultos y toneladas
+function t1Wps(xs) {
+  const porDt = new Map();
+  for (const r of AB.d?.filas || []) for (const dt of r.dt || []) { if (!porDt.has(dt)) porDt.set(dt, []); porDt.get(dt).push(r); }
+  const pesos = T1.peso ? Object.values(T1.peso).map(Number).filter(v => v > 0).sort((a, b) => a - b) : [], med = pesos[Math.floor(pesos.length / 2)] || 0;
+  const div = med > 500 ? 1e6 : 1000;   // pesoBulto en kg (si viniera en gramos se ajusta)
+  for (const x of xs) {
+    const fs = x.tri.flatMap(t => porDt.get(t) || []).filter(r => r.tipo === "ok" || r.tipo === "prog");
+    x.wps = fs.length ? {pal: fs.reduce((a, r) => a + r.pal, 0), hl: fs.reduce((a, r) => a + r.hl, 0), bu: fs.reduce((a, r) => a + r.bu, 0),
+      tn: med ? fs.reduce((a, r) => a + r.bu * (+T1.peso[r.sku] || 0), 0) / div : null, filas: fs} : null;
+  }
+  return xs.filter(x => x.wps);
+}
+function t1Motivos(x, M) {
+  const m = [];
+  if (!x.ventana && x.mLleg != null) m.push("Arribo fuera de ventana");
+  if (x.esp != null && x.ventana && x.esp > 180) m.push("Espera larga para descargar");
+  if (x.desc != null && x.desc > M.desc) m.push("Descarga larga");
+  if (x.post != null && x.post > 90) m.push(x.vacio === false ? "Carga de envases demorada" : "Salida demorada");
+  return m;
+}
+function t1Evol(d, meses, M) {
+  const alto = 250, box = el("div", {class: "kgraf", style: `height:${alto}px;margin-top:8px`});
+  const pts = meses.map(m => ({m, r: t1Res(d.filter(x => x.mes === m))})).filter(p => p.r.comp);
+  const dibujar = () => {
+    const W = Math.max(300, box.clientWidth), H = alto, L = 44, Rr = 10, T = 22, B = 26;
+    const hi = Math.max(M.perm * 60, ...pts.map(p => (p.r.esp || 0) + (p.r.desc || 0) + (p.r.post || 0))) * 1.15;
+    const X = i => L + (i + .5) * (W - L - Rr) / pts.length, Y = v => T + (H - T - B) * (1 - v / hi), bw = Math.min(46, (W - L - Rr) / pts.length * .65);
+    let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    for (let k = 0; k <= 4; k++) { const v = hi * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" class="gr"/><text x="${L - 6}" y="${y + 3.5}" class="ax" text-anchor="end">${nf0.format(v / 60)} h</text>`; }
+    pts.forEach((p, i) => { s += `<text x="${X(i)}" y="${H - 8}" class="ax" text-anchor="middle">${MESES_TXT[+p.m.slice(5)]}</text>`;
+      let base = 0; for (const [k, c] of [["esp", T1_COL.esp], ["desc", T1_COL.desc], ["post", T1_COL.sal]]) { const v = p.r[k] || 0; if (v <= 0) continue;
+        s += `<rect x="${X(i) - bw / 2}" y="${Y(base + v)}" width="${bw}" height="${Math.max(0, Y(base) - Y(base + v) - (base ? 1 : 0))}" fill="${c}"/>`; base += v; }
+      s += `<text x="${X(i)}" y="${Y(base) - 6}" class="vl" text-anchor="middle" fill="${p.r.perm > M.perm * 60 ? T1_COL.mal : T1_COL.ok}">${t1Hs(p.r.perm).replace(" h", "")}</text>`; });
+    const ym = Y(M.perm * 60); s += `<line x1="${L}" x2="${W - Rr}" y1="${ym}" y2="${ym}" stroke="${T1_COL.mal}" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${W - Rr}" y="${ym - 4}" class="ax" text-anchor="end" fill="${T1_COL.mal}">meta ${M.perm} h</text>`;
+    box.innerHTML = s + "</svg>";
+    const svg = box.firstChild;
+    svg.addEventListener("mousemove", e => { const rx = e.clientX - svg.getBoundingClientRect().left; let bi = 0, bd = 1e9; pts.forEach((p, i) => { const dd = Math.abs(X(i) - rx); if (dd < bd) { bd = dd; bi = i; } });
+      const p = pts[bi], r = p.r;
+      kpiTip.show(`<b>${MESES_TXT[+p.m.slice(5)]} ${p.m.slice(0, 4)}</b><table>${tipFila("Camiones", nf0.format(r.n))}${tipFila("ATCT (permanencia)", t1Hs(r.perm))}${tipFila("Espera", t1Hs(r.esp))}${tipFila("Descarga", t1Mn(r.desc))}`
+        + `${tipFila("Salida / carga de envases", t1Mn(r.post))}${tipFila("Arribos en ventana", fPct(r.ventana))}${tipFila("Descargados en el día (en ventana)", fPct(r.enDia))}</table>`, e); });
+    svg.addEventListener("mouseleave", () => kpiTip.hide());
+  };
+  new ResizeObserver(() => dibujar()).observe(box);
+  return el("div", {}, box, el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px"},
+    ...[["esp", "Espera (llegada → comienzo de descarga)"], ["desc", "Descarga"], ["sal", "Salida / carga de envases (fin de descarga → salida)"]].map(([k, t]) =>
+      el("span", {}, el("i", {style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${T1_COL[k]};margin-right:5px`}), t))));
+}
+function t1Histo(cats, titulo, unidad) {
+  const max = Math.max(1, ...cats.map(c => c.v.reduce((a, b) => a + b[0], 0)));
+  return el("div", {style: "display:flex;align-items:flex-end;gap:3px;height:150px;margin-top:10px;border-bottom:1px solid #d9dee5"},
+    ...cats.map(c => { const tot = c.v.reduce((a, b) => a + b[0], 0);
+      return el("div", {style: "flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%", title: `${titulo} ${c.l}: ${tot} ${unidad}` + c.v.map(v => `\n${v[2]}: ${v[0]}`).join("")},
+        el("div", {style: "font-size:10px;color:#5b6573"}, tot || ""),
+        el("div", {style: `width:100%;display:flex;flex-direction:column-reverse;height:${(tot / max * 120).toFixed(1)}px`}, ...c.v.filter(v => v[0]).map(v => el("div", {style: `flex:${v[0]};background:${v[1]}`}))),
+        el("div", {style: "font-size:10px;color:#5b6573;margin-top:2px;white-space:nowrap"}, c.l)); }));
+}
+async function t1GuardarCfg(datos) {
+  if (!D.esAdmin) return;
+  const c = {metas: t1Metas(), acciones: T1.cfg?.acciones || [], ...datos};
+  if (await guardarCfg("t1_cfg", c, "Guardado: ya lo ven todos.")) { T1.cfg = c; refrescar(); }
+}
+function t1PanelMetas(M) {
+  const ed = D.esAdmin, ins = {};
+  const fila = (k, t, u, pct) => { const i = numIn(pct ? M[k] * 100 : M[k]); i.style.width = "64px"; i.disabled = !ed; ins[k] = [i, pct];
+    return el("label", {style: "display:flex;gap:6px;align-items:center"}, el("span", {style: "min-width:250px"}, t), i, u); };
+  return el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, "🎯 Metas del punto 6.3" + (T1.cfg?.por ? ` · último cambio ${T1.cfg.por.split("@")[0]}` : "")),
+    el("div", {class: "nota"}, "Las metas pintan de verde o rojo los resultados y definen qué camión entra en el registro de “fuera de meta”. Si el indicador del mes queda fuera de meta, el manual pide un GAPA asociado."),
+    el("div", {style: "display:flex;flex-direction:column;gap:6px;margin-top:8px"},
+      fila("perm", "ATCT: permanencia promedio en el predio, máximo", "horas"), fila("desc", "Tiempo de descarga promedio, máximo", "minutos"),
+      fila("enDia", "Camiones en ventana descargados en el día, mínimo", "%", true), fila("ventana", "Arribos dentro de la ventana de corte, mínimo", "%", true),
+      fila("wps", "WPS: carga por viaje, mínimo", "pallets")),
+    ed ? el("button", {class: "btn prim", style: "margin-top:8px", onclick: () => { const metas = {};
+      for (const [k, [i, pct]] of Object.entries(ins)) metas[k] = parseNum(i.value) / (pct ? 100 : 1); t1GuardarCfg({metas}); }}, "Guardar metas")
+      : el("div", {class: "nota"}, "Solo los admins pueden cambiar las metas."));
+}
+function t1PlanAccion() {
+  const ac = T1.cfg?.acciones || [], ed = D.esAdmin;
+  const est = {pend: ["Pendiente", "#e08a00"], curso: ["En curso", "#3b6fb6"], ok: ["Hecha", "#2fae6b"]};
+  const nueva = {fecha: el("input", {class: "inp", type: "date", value: new Date().toLocaleDateString("sv-SE"), style: "width:140px"}),
+    kpi: el("select", {class: "inp", style: "min-width:0"}, ...["ATCT", "Descarga", "Arribos en ventana", "Descarga en el día", "WPS", "Registro / dato"].map(t => el("option", {}, t))),
+    prob: el("input", {class: "inp", placeholder: "Problema / causa (ej.: A. Valdes llega después de las 15:30)", style: "flex:2;min-width:200px"}),
+    acc: el("input", {class: "inp", placeholder: "Acción", style: "flex:2;min-width:200px"}),
+    resp: el("input", {class: "inp", placeholder: "Responsable", style: "width:130px"}), venc: el("input", {class: "inp", type: "date", style: "width:140px"})};
+  const guardar = lista => t1GuardarCfg({acciones: lista});
+  return el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Plan de acción (R6.3.2 y R6.3.4)"),
+    el("div", {class: "nota", style: "margin:0 0 8px"}, "Acciones para mejorar el ATCT y el WPS. Es la evidencia documental que pide el auditor (“se adoptan medidas para resolver los problemas”), y el GAPA cuando un indicador queda fuera de meta."),
+    ac.length ? tablaSimple(["Fecha", "Indicador", "Problema / causa", "Acción", "Responsable", "Vence", "Estado", ""], ac.map((a, i) => [fechaCorta(a.fecha), a.kpi, a.prob, a.acc, a.resp || "", a.venc ? fechaCorta(a.venc) : "",
+      ed ? el("select", {class: "inp", style: "min-width:0", onchange: e => { const l = ac.slice(); l[i] = {...a, est: e.target.value}; guardar(l); }}, ...Object.entries(est).map(([k, [t]]) => { const o = el("option", {value: k}, t); if ((a.est || "pend") === k) o.selected = true; return o; }))
+        : el("b", {style: `color:${est[a.est || "pend"][1]}`}, est[a.est || "pend"][0]),
+      ed ? el("button", {class: "btn", style: "margin:0;padding:2px 8px", title: "Borrar", onclick: () => { if (confirm("¿Borrar esta acción?")) guardar(ac.filter((_, j) => j !== i)); }}, "✕") : ""]), 360)
+      : el("div", {class: "nota"}, "Todavía no hay acciones cargadas."),
+    ed ? el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"}, nueva.fecha, nueva.kpi, nueva.prob, nueva.acc, nueva.resp, nueva.venc,
+      el("button", {class: "btn prim", style: "margin:0", onclick: () => { if (!nueva.acc.value.trim()) return mostrarAviso("Escribí la acción.", "warn");
+        guardar([...ac, {fecha: nueva.fecha.value, kpi: nueva.kpi.value, prob: nueva.prob.value.trim(), acc: nueva.acc.value.trim(), resp: nueva.resp.value.trim(), venc: nueva.venc.value, est: "pend"}]); }}, "Agregar acción")) : null);
+}
+const T1_AYUDA = [["De dónde sale", "De la hoja “Interplantas” de la planilla SIC INTERPLANTAS 2026 que completan guardia y verificador: llegada, comienzo y fin de descarga, salida, transporte, origen y envases que se cargan. Se lee en vivo cada vez que abrís la pestaña."],
+  ["ATCT", "Tiempo de ciclo del camión = permanencia en el predio, de la llegada a la salida. Se abre en tres etapas: espera (llegada → comienzo de descarga), descarga y salida (fin de descarga → salida, que incluye la carga de envases cuando el camión no se va vacío). Solo cuentan los camiones con los cuatro horarios."],
+  ["Ventana de corte", "Lunes a viernes hasta las 15:30 y sábados hasta las 11:30, igual que en la hoja Análisis SIC. Un camión que llega en ventana se tiene que descargar en el día; los que llegan después pasan al día siguiente (traspaso)."],
+  ["WPS", "Peso por viaje: el TR INGRESO de cada camión se cruza con el DT de la planilla ABASTECIMIENTO 2026, que trae pallets, HL y bultos de cada viaje. Las toneladas salen de bultos × peso por bulto de Chess."],
+  ["Fuera de meta", "Cada camión que se pasa de la meta de ATCT o de descarga entra en el registro, con el motivo que se ve en los horarios (arribo fuera de ventana, espera larga, descarga larga, salida demorada). Es el “registro de placas que impactan en el indicador” que pide el manual."],
+  ["Requisitos DPO", "Arriba ves el estado de cada requisito del 6.3 según los datos y el plan de acción cargado. El puntaje es una estimación: el que decide es el auditor."]];
+PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...T1_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  if (!T1.d && !T1.error && !T1.cargando) cargarT1();
+  if (!AB.d && !AB.error && !AB.cargando) cargarAbas();
+  if (!T1.cfgListo) cargarT1Cfg();
+  if (T1.error) { p.append(el("div", {class: "card"}, T1.error, " ", el("button", {class: "btn", onclick: () => cargarT1(true)}, "Reintentar"))); return p; }
+  if (!T1.d) { p.append(el("div", {class: "card"}, "Leyendo la planilla SIC Interplantas…")); return p; }
+  const M = t1Metas(), todos = T1.d, meses = [...new Set(todos.map(x => x.mes))].sort();
+  const mes = meses.includes(ST.t1Mes) ? ST.t1Mes : meses[meses.length - 1];
+  const F = ST.t1F || {}, pasa = (x, ex) => ["tr", "ori", "prod", "tipo"].every(k => k === ex || !F[k] || F[k] === x[k]);
+  const d = todos.filter(x => pasa(x)), dm = d.filter(x => x.mes === mes), r = t1Res(dm);
+  const mPrev = meses[meses.indexOf(mes) - 1], rPrev = mPrev ? t1Res(d.filter(x => x.mes === mPrev)) : null;
+  const sel = (k, t) => { const ops = [...new Set(todos.filter(x => pasa(x, k)).map(x => x[k]))].sort();
+    const s = el("select", {class: "inp", style: "min-width:0", onchange: e => { ST.t1F = {...F, [k]: e.target.value || null}; refrescar(); }}, el("option", {value: ""}, t + ": todos"), ...ops.map(o => el("option", {value: o}, o)));
+    s.value = F[k] || ""; return s; };
+  const mesSel = el("select", {class: "inp", style: "min-width:0", onchange: e => { ST.t1Mes = e.target.value; refrescar(); }}, ...meses.slice().reverse().map(m => el("option", {value: m}, `${MESES_TXT[+m.slice(5)]} ${m.slice(0, 4)}`)));
+  mesSel.value = mes;
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {class: "lb"}, "Mes"), mesSel, sel("tr", "Transporte"), sel("ori", "Origen"), sel("prod", "Producto"), sel("tipo", "Tipo de camión"),
+    Object.values(F).some(Boolean) ? el("button", {class: "limpiar", onclick: () => { ST.t1F = {}; refrescar(); }}, "Limpiar filtros") : null, el("span", {style: "flex:1"}),
+    el("span", {class: "nota", style: "margin:0"}, `Planilla leída ${T1.t.toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"})} · ${nf0.format(todos.length)} camiones en ${meses.length} meses`),
+    el("button", {class: "btn", onclick: () => cargarT1(true)}, "Releer planilla")));
+  // ---- WPS del mes
+  const wpsM = AB.d ? t1Wps(dm) : [], wpsPal = wpsM.length ? wpsM.reduce((a, x) => a + x.wps.pal, 0) / wpsM.length : null;
+  const wpsTn = wpsM.filter(x => x.wps.tn != null), tnProm = wpsTn.length ? wpsTn.reduce((a, x) => a + x.wps.tn, 0) / wpsTn.length : null;
+  const hlProm = wpsM.length ? wpsM.reduce((a, x) => a + x.wps.hl, 0) / wpsM.length : null;
+  // ---- tendencia (R6.3.4): últimos 4 meses cerrados contra los 4 anteriores, y si viene mejorando mes a mes
+  const hoyMes = new Date().toLocaleDateString("sv-SE").slice(0, 7), cerr = meses.filter(m => m < hoyMes);
+  const serie = cerr.map(m => ({m, r: t1Res(d.filter(x => x.mes === m))})).filter(s => s.r.comp >= 5);
+  const u4 = serie.slice(-4), a4 = serie.slice(-8, -4), pm = (xs, k) => { const v = xs.map(s => s.r[k]).filter(v => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const mejora = (k, menor) => { const a = pm(a4, k), b = pm(u4, k); if (a == null || b == null) return null; return menor ? b < a : b > a; };
+  const tend = {perm: mejora("perm", true), desc: mejora("desc", true), enDia: mejora("enDia", false)};
+  const okM = {perm: r.perm != null && r.perm <= M.perm * 60, desc: r.desc != null && r.desc <= M.desc, enDia: r.enDia != null && r.enDia >= M.enDia, ventana: r.ventana != null && r.ventana >= M.ventana, wps: wpsPal != null && wpsPal >= M.wps};
+  const ac = T1.cfg?.acciones || [], acWps = ac.filter(a => a.kpi === "WPS"), acAtct = ac.filter(a => a.kpi !== "WPS");
+  // ---- requisitos DPO
+  const req = [
+    ["R6.3.1", "ATCT monitoreado en todos los camiones (descarga y reabastecimiento)", r.cob >= .9, `${nf0.format(r.comp)} de ${nf0.format(r.n)} camiones del mes con los cuatro horarios (${fPct(r.cob)}).${r.cob < .9 ? " Completar los horarios que faltan (ver “Registro incompleto”)." : ""}`],
+    ["R6.3.2", "WPS monitoreado y con acciones de mejora", wpsM.length > 0 && acWps.length > 0, wpsM.length ? `${nf0.format(wpsM.length)} viajes cruzados con la planilla de abastecimiento · ${acWps.length ? acWps.length + " acciones de WPS cargadas" : "falta cargar acciones de WPS en el plan"}` : "Sin viajes cruzados con la planilla de abastecimiento (el TR INGRESO tiene que coincidir con el DT)."],
+    ["R6.3.3", "Resultados del ATCT analizados", r.comp > 0, "Estratificación por etapa, ventana de corte, histogramas, ranking por transporte y registro de camiones fuera de meta en esta pestaña."],
+    ["R6.3.4", "Objetivos comunicados, acciones y tendencia positiva (4 meses)", acAtct.length > 0 && tend.perm === true, `${T1.cfg?.metas ? "Metas definidas" : "Metas por defecto (definilas abajo)"} · ${acAtct.length} acciones de ATCT · tendencia ATCT últimos 4 meses: ${tend.perm == null ? "sin datos suficientes" : tend.perm ? "mejora ✓" : "empeora ✗"}`]];
+  const cumple1 = req[0][2], faltan = req.slice(1).filter(x => !x[2]).length, punt = !cumple1 ? 0 : faltan === 0 ? 5 : faltan === 1 ? 3 : faltan === 2 ? 1 : 0;
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Requisitos DPO 6.3"),
+      el("span", {style: `padding:2px 10px;border-radius:10px;font-weight:800;color:#fff;background:${punt >= 5 ? T1_COL.ok : punt >= 3 ? T1_COL.tard : T1_COL.mal}`}, `Puntaje estimado: ${punt} / 5`)),
+    el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, ok, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
+      el("span", {style: `font-weight:800;color:${ok ? T1_COL.ok : T1_COL.mal};min-width:18px`}, ok ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
+  // ---- tarjetas del mes
+  const dif = (a, b, menor, f) => a == null || b == null ? "" : ` · ${menor ? (a <= b ? "▼" : "▲") : (a >= b ? "▲" : "▼")} vs ${MESES_TXT[+mPrev.slice(5)]} (${f(b)})`;
+  const col = ok => `color:${ok ? T1_COL.ok : T1_COL.mal}`;
+  p.append(el("div", {class: "tiles"},
+    tile("Camiones recibidos", nf0.format(r.n), `${nf0.format(r.conEnv)} cargan envases · ${nf0.format(r.vacios)} salen vacíos`),
+    tile("ATCT (permanencia)", el("span", {style: col(okM.perm)}, t1Hs(r.perm)), `meta ≤ ${M.perm} h${dif(r.perm, rPrev?.perm, true, t1Hs)}`),
+    tile("Espera para descargar", t1Hs(r.esp), "llegada → comienzo de descarga"),
+    tile("Descarga", el("span", {style: col(okM.desc)}, t1Mn(r.desc)), `meta ≤ ${M.desc} min${dif(r.desc, rPrev?.desc, true, t1Mn)}`),
+    tile("Descargados en el día", el("span", {style: col(okM.enDia)}, fPct(r.enDia)), `de los que llegan en ventana · meta ≥ ${fPct(M.enDia)}`),
+    tile("Arribos en ventana", el("span", {style: col(okM.ventana)}, fPct(r.ventana)), `L a V ≤ 15:30 · sáb ≤ 11:30 · meta ≥ ${fPct(M.ventana)}`),
+    tile("WPS (carga por viaje)", el("span", {style: wpsPal == null ? "" : col(okM.wps)}, wpsPal == null ? "–" : `${nf1.format(wpsPal)} pal`), wpsPal == null ? (AB.d ? "sin viajes cruzados con abastecimiento" : "leyendo abastecimiento…") : `${tnProm != null ? nf1.format(tnProm) + " t · " : ""}${nf0.format(hlProm)} HL · ${wpsM.length} viajes · meta ≥ ${M.wps} pal`)));
+  // ---- evolución
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0"}, "Evolución del ATCT por etapa (R6.3.1 y R6.3.4)"),
+    el("div", {class: "nota", style: "margin:2px 0 0"}, "Promedio por camión de cada etapa; arriba de cada barra, la permanencia total. La línea punteada es la meta."), t1Evol(d, meses.slice(-12), M)));
+  // ---- tabla de tendencia
+  const filasT = meses.slice(-6).map(m => { const x = t1Res(d.filter(y => y.mes === m)), w = AB.d ? t1Wps(d.filter(y => y.mes === m)) : [];
+    return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(x.n), fPct(x.cob), el("b", {style: col(x.perm <= M.perm * 60)}, t1Hs(x.perm)), t1Hs(x.esp), el("span", {style: col(x.desc <= M.desc)}, t1Mn(x.desc)), t1Mn(x.post),
+      el("span", {style: col(x.ventana >= M.ventana)}, fPct(x.ventana)), el("span", {style: col(x.enDia >= M.enDia)}, fPct(x.enDia)), w.length ? nf1.format(w.reduce((a, y) => a + y.wps.pal, 0) / w.length) : "–"]; });
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Últimos 6 meses"),
+    tablaSimple(["Mes", "Camiones", "Con horarios", "ATCT", "Espera", "Descarga", "Salida", "En ventana", "Descarga en el día", "WPS (pal)"], filasT, 300),
+    el("div", {class: "nota", style: "margin:6px 0 0"}, `Tendencia de los últimos 4 meses cerrados contra los 4 anteriores: ATCT ${tend.perm == null ? "–" : tend.perm ? "mejora" : "empeora"} · descarga ${tend.desc == null ? "–" : tend.desc ? "mejora" : "empeora"} · descarga en el día ${tend.enDia == null ? "–" : tend.enDia ? "mejora" : "empeora"}.`
+      + (Object.values(okM).some(v => v === false) ? " Hay indicadores fuera de meta este mes: el manual pide un GAPA (cargalo en el plan de acción)." : ""))));
+  // ---- análisis: arribos por hora y descarga
+  const hrs = Array.from({length: 24}, (_, h) => { const xs = dm.filter(x => x.mLleg != null && Math.floor(x.mLleg / 60) === h);
+    return {l: String(h), v: [[xs.filter(x => x.enDia).length, T1_COL.ok, "Descargados en el día"], [xs.filter(x => !x.enDia).length, T1_COL.tard, "Pasaron al día siguiente"]]}; });
+  const bk = [[0, 30, "≤30"], [30, 45, "30-45"], [45, 60, "45-60"], [60, 90, "60-90"], [90, 120, "90-120"], [120, 1e9, ">120"]].map(([a, b, l]) => { const xs = dm.filter(x => x.desc != null && x.desc > a - (a ? 0 : 1) && x.desc <= b);
+    return {l, v: [[xs.length, b <= M.desc ? T1_COL.ok : T1_COL.mal, b <= M.desc ? "Dentro de la meta" : "Fuera de la meta"]]}; });
+  p.append(el("div", {class: "grid g2"},
+    el("div", {class: "card"}, el("h3", {style: "margin:0"}, "Hora de llegada (R6.3.3)"), el("div", {class: "nota", style: "margin:2px 0 0"}, "Verde = descargado el mismo día · naranja = pasó al día siguiente. La ventana de corte es 15:30 (sábados 11:30)."),
+      t1Histo(hrs, "Llegan a las", "camiones")),
+    el("div", {class: "card"}, el("h3", {style: "margin:0"}, "Duración de la descarga (minutos)"), el("div", {class: "nota", style: "margin:2px 0 0"}, `Cantidad de camiones por tramo · meta ≤ ${M.desc} min.`), t1Histo(bk, "Descarga de", "camiones"))));
+  // ---- por transporte, origen y actividad
+  const agr = (key) => { const g = new Map(); for (const x of dm) { const k = x[key]; if (!g.has(k)) g.set(k, []); g.get(k).push(x); }
+    return [...g].map(([k, xs]) => ({k, r: t1Res(xs), tard: xs.filter(x => !x.ventana).length})).sort((a, b) => b.r.n - a.r.n); };
+  const tblG = (key, tit) => el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, tit),
+    tablaSimple(["", "Camiones", "Fuera de ventana", "ATCT", "Espera", "Descarga", "Descarga en el día"], agr(key).map(g => [g.k, nf0.format(g.r.n), `${nf0.format(g.tard)} (${fPct(g.r.n ? g.tard / g.r.n : null)})`,
+      el("b", {style: col(g.r.perm <= M.perm * 60)}, t1Hs(g.r.perm)), t1Hs(g.r.esp), t1Mn(g.r.desc), fPct(g.r.enDia)]), 280));
+  const act = [["Solo descarga (sale vacío)", dm.filter(x => x.vacio === true)], ["Descarga + carga de envases (reabastecimiento)", dm.filter(x => x.vacio === false)], ["Sin dato", dm.filter(x => x.vacio == null)]].filter(a => a[1].length);
+  p.append(el("div", {class: "grid g2"}, tblG("tr", "Por transporte"), tblG("ori", "Por origen")));
+  p.append(el("div", {class: "grid g2"}, tblG("prod", "Por producto (incluye MKTP y POP)"),
+    el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "Por actividad: descarga y reabastecimiento"),
+      tablaSimple(["", "Camiones", "ATCT", "Descarga", "Salida / carga de envases"], act.map(([t, xs]) => { const x = t1Res(xs); return [t, nf0.format(x.n), t1Hs(x.perm), t1Mn(x.desc), t1Mn(x.post)]; }), 200),
+      el("div", {class: "nota", style: "margin:6px 0 0"}, "El R6.3.1 pide medir tanto la descarga como el reabastecimiento: los camiones que vuelven con envases suman la carga en la etapa de salida."))));
+  // ---- WPS
+  const wpsBajo = wpsM.filter(x => x.wps.pal < M.wps).sort((a, b) => a.wps.pal - b.wps.pal);
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 6px"}, "WPS · peso por viaje interplanta (R6.3.2)"),
+    !AB.d ? el("div", {class: "nota"}, "Leyendo la planilla de abastecimiento…") : el("div", {},
+      el("div", {class: "nota", style: "margin:0 0 6px"}, `${nf0.format(wpsM.length)} de ${nf0.format(dm.length)} camiones del mes cruzados por TR INGRESO = DT de la planilla de abastecimiento. Promedio ${wpsPal == null ? "–" : nf1.format(wpsPal) + " pallets"}${tnProm != null ? " · " + nf1.format(tnProm) + " toneladas" : T1.peso ? "" : " · las toneladas aparecen cuando la bajada de Chess suba el peso por bulto"} por viaje. ${wpsBajo.length} viajes por debajo de ${M.wps} pallets:`),
+      wpsBajo.length ? tablaSimple(["Fecha", "Patente", "Transporte", "Origen", "TR / DT", "Pallets", "HL", "Toneladas"], wpsBajo.slice(0, 60).map(x => [fechaCorta(x.f), x.pat, x.tr, x.ori, x.tri.join(" "), nf0.format(x.wps.pal), nf0.format(x.wps.hl), x.wps.tn != null ? nf1.format(x.wps.tn) : "–"]), 260)
+        : el("div", {class: "nota"}, "Ningún viaje por debajo de la meta."))));
+  // ---- registro de camiones fuera de meta
+  const fuera = dm.filter(x => (x.perm != null && x.perm > M.perm * 60) || (x.desc != null && x.desc > M.desc)).sort((a, b) => (b.perm || 0) - (a.perm || 0));
+  const hh = ms => ms == null ? "–" : new Date(ms).toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"});
+  const exp = () => csvDescarga(`camiones_fuera_de_meta_${mes}.csv`, ["Fecha", "Patente", "Chofer", "Transporte", "Origen", "Producto", "TR ingreso", "Llegada", "Comienzo descarga", "Fin descarga", "Salida", "Espera (min)", "Descarga (min)", "Salida (min)", "Permanencia (h)", "En ventana", "Descargado en el día", "Motivo", "Observación"],
+    fuera.map(x => [x.f, x.pat, x.cho, x.tr, x.ori, x.prod, x.tri.join(" "), hh(x.lleg), hh(x.ini), hh(x.fin), hh(x.sal), x.esp == null ? "" : Math.round(x.esp), x.desc == null ? "" : Math.round(x.desc), x.post == null ? "" : Math.round(x.post),
+      x.perm == null ? "" : +(x.perm / 60).toFixed(1), x.ventana ? "Sí" : "No", x.enDia ? "Sí" : "No", t1Motivos(x, M).join(" / "), x.obs]));
+  const mot = new Map(); for (const x of fuera) for (const m of t1Motivos(x, M)) mot.set(m, (mot.get(m) || 0) + 1);
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, `Camiones fuera de meta (${fuera.length})`),
+      el("span", {class: "nota", style: "margin:0"}, [...mot].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m}: ${n}`).join(" · ")), el("span", {style: "flex:1"}),
+      fuera.length ? el("button", {class: "btn", onclick: exp}, "Descargar (CSV)") : null),
+    el("div", {class: "nota", style: "margin:2px 0 6px"}, `Registro de las patentes que impactan en el indicador (ATCT > ${M.perm} h o descarga > ${M.desc} min), con el motivo según los horarios.`),
+    fuera.length ? tablaSimple(["Fecha", "Patente", "Transporte", "Origen", "Llegada", "Descarga", "Salida", "Espera", "Descarga", "Permanencia", "Motivo"],
+      fuera.slice(0, 200).map(x => [fechaCorta(x.f), el("b", {}, x.pat), x.tr, x.ori, hh(x.lleg), `${hh(x.ini)}–${hh(x.fin)}`, hh(x.sal), t1Hs(x.esp), t1Mn(x.desc), el("b", {style: col(false)}, t1Hs(x.perm)), t1Motivos(x, M).join(" / ")]), 340)
+      : el("div", {class: "nota"}, "Ningún camión fuera de meta en el mes.")));
+  // ---- registro incompleto (R6.3.1: todos los camiones)
+  const inc = dm.filter(x => !x.completo);
+  if (inc.length) p.append(el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Registro incompleto (${inc.length} camiones sin los cuatro horarios)`),
+    el("div", {class: "nota"}, "Para el R6.3.1 tienen que estar medidos todos los camiones. Son los renglones de la hoja Interplantas que hay que completar (fila de la planilla entre paréntesis)."),
+    tablaSimple(["Fecha", "Patente", "Transporte", "Llegada", "Comienzo", "Fin", "Salida", "Fila"], inc.map(x => [fechaCorta(x.f), x.pat, x.tr, hh(x.lleg), hh(x.ini), hh(x.fin), hh(x.sal), String(x.i)]), 260)));
+  // ---- comunicación (R6.3.4)
+  const resumen = () => [`Tiempo de ciclo del camión T1 · ${MESES_TXT[+mes.slice(5)]} ${mes.slice(0, 4)}`, `Camiones recibidos: ${r.n}`, `ATCT (permanencia): ${t1Hs(r.perm)} (meta ${M.perm} h) ${okM.perm ? "✅" : "❌"}`,
+    `Descarga promedio: ${t1Mn(r.desc)} (meta ${M.desc} min) ${okM.desc ? "✅" : "❌"}`, `Arribos en ventana: ${fPct(r.ventana)} (meta ${fPct(M.ventana)}) ${okM.ventana ? "✅" : "❌"}`,
+    `Descargados en el día: ${fPct(r.enDia)} (meta ${fPct(M.enDia)}) ${okM.enDia ? "✅" : "❌"}`, wpsPal != null ? `WPS: ${nf1.format(wpsPal)} pallets por viaje (meta ${M.wps}) ${okM.wps ? "✅" : "❌"}` : "",
+    fuera.length ? `Camiones fuera de meta: ${fuera.length} · principal motivo: ${[...mot].sort((a, b) => b[1] - a[1])[0]?.[0] || "–"}` : "", acAtct.length || acWps.length ? `Acciones en curso: ${ac.filter(a => a.est !== "ok").map(a => a.acc).join("; ")}` : ""].filter(Boolean).join("\n");
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "Comunicación al equipo (R6.3.4)"),
+    el("span", {class: "nota", style: "margin:0"}, "Copia el resumen del mes, con metas y resultados, para el Team Room o el grupo del equipo."), el("span", {style: "flex:1"}),
+    el("button", {class: "btn prim", onclick: async () => { try { await navigator.clipboard.writeText(resumen()); mostrarAviso("Resumen copiado.", "ok"); } catch (e) { prompt("Copiá el resumen:", resumen()); } }}, "📋 Copiar resumen del mes")));
+  p.append(t1PlanAccion(), t1PanelMetas(M));
+  return p;
+}};
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t1"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
