@@ -4105,8 +4105,9 @@ function asegurarPedidos() {
 const pdEsSuper = cli => { const c = fichaCli(cli); return !!c && /SUPER|HIPER/.test(norm(c.sub)); };
 // días hábiles con reparto (los mismos para todos los SKU) y venta por día de cada SKU, separada super / minorista
 function pdVentas() {
-  if (PD.vtaKey === TZ.gen + "|" + TZ.lin.length && PD.vta) return PD.vta;
-  const dias = [...new Set(TZ.lin.filter(l => l.est !== "RECHAZADO").map(l => l.f))].sort((a, b) => b - a).slice(0, 60);
+  if (PD.vta && PD.vtaKey === TZ.gen + "|" + TZ.lin.length + "|" + new Date().toLocaleDateString("sv-SE").replace(/-/g, "")) return PD.vta;
+  const hoy = +new Date().toLocaleDateString("sv-SE").replace(/-/g, "");   // los repartos ya armados para días que vienen no son venta todavía
+  const dias = [...new Set(TZ.lin.filter(l => l.est !== "RECHAZADO" && l.f <= hoy).map(l => l.f))].sort((a, b) => b - a).slice(0, 60);
   const setD = new Set(dias), sku = new Map(), supCache = new Map();
   for (const l of TZ.lin) {
     if (l.est === "RECHAZADO" || !setD.has(l.f) || !(l.b > 0)) continue;
@@ -4115,7 +4116,7 @@ function pdVentas() {
     let s = supCache.get(l.cli); if (s === undefined) supCache.set(l.cli, s = pdEsSuper(l.cli));
     d[0] += l.b; if (s) d[1] += l.b;
   }
-  PD.vtaKey = TZ.gen + "|" + TZ.lin.length;
+  PD.vtaKey = TZ.gen + "|" + TZ.lin.length + "|" + hoy;
   return (PD.vta = {dias, sku});
 }
 function pdVd(vta, cod, n) {
@@ -4217,6 +4218,7 @@ function pdCalcular() {
   const filas = [];
   for (const cod of cods) {
     if (!TZ.conVto.has(cod) && !pdArt(cod)) continue;
+    if (pdArt(cod)?.marcaAgr === "NO APLICABLE") continue;   // envases (botellas, cajones): no se piden por acá
     const a = pdArt(cod), fis = stk ? (stk[cod]?.[0] || 0) : Object.values(TZ.fin[cod] || {}).reduce((s, v) => s + (v[0] || 0), 0), pe = stk ? (stk[cod]?.[1] || 0) : +pend[cod] || 0, disp = fis - pe;
     const v = pdVd(vta, cod, n), v7 = pdVd(vta, cod, 7), v30 = pdVd(vta, cod, 30), vd = v[base] || 0;
     const x = ab.get(cod) || {grab: 0, trans: 0, porDesp: 0, transPl: 0, envDesde: 0, ing: 0, desde: 0, filas: []};
