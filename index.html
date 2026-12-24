@@ -4465,8 +4465,9 @@ const t1Min = s => { const m = String(s || "").match(/(\d{1,2})\s*[:;.,]+\s*(\d{
 const t1Dia = s => { const m = String(s || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m || +m[3] < 2025 || +m[3] > 2027) return null;
   const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getDate() === +m[1] ? d : null; };
 const t1At = (d, m) => d.getTime() + m * 60000;
-const t1Transp = s => { const n = norm(s); return /VALDES/.test(n) ? "A. VALDES" : /SIER/.test(n) ? "EXPRESO LAS SIERRAS" : /^R\s*D\s*V/.test(n) ? "R D V" : n || "s/d"; };
-const t1Origen = s => { const n = norm(s); return /M[A-Z]*DOZA|^MZA/.test(n) ? "MENDOZA" : /CAMAP|CAMPANA/.test(n) ? "CAMPANA" : /MATANZA/.test(n) ? "LA MATANZA" : n || "s/d"; };
+const t1Transp = s => { const n = norm(s).replace(/^TTE\.?\s+/, ""); return /VALDES|^A[\s.]*[A-Z]*DES$/.test(n) ? "A. VALDES" : /SIE/.test(n) ? "EXPRESO LAS SIERRAS" : /^R\s*D\s*V/.test(n) ? "R D V" : n || "s/d"; };
+const t1Origen = s => { const n = norm(s); return /M[A-Z]*DOZA|^MZA|^MDZA/.test(n) ? "MENDOZA" : /CAMAP|CAMPANA/.test(n) ? "CAMPANA" : /MATANZA/.test(n) ? "LA MATANZA" : /^CORRIEN/.test(n) ? "CORRIENTES"
+  : /^TAPIAL/.test(n) ? "TAPIALES" : /^MORENO/.test(n) ? "MORENO" : /^BS\b/.test(n) ? "BS AS" : /^(QUILMES|ZARATE|CAP FED|ROSARIO|TUNUYAN)$/.test(n) ? n : n ? "Otro / mal cargado" : "s/d"; };
 const t1Prod = s => { const n = norm(s); return /CER|CVZ/.test(n) ? "Cerveza" : /GASEO/.test(n) ? "Gaseosas" : /AGUA/.test(n) ? "Aguas" : /HELAD|POP/.test(n) ? "POP / heladeras" : n ? "MKTP / otros" : "s/d"; };
 const t1Tipo = s => { const n = norm(s); return /BARANDA/.test(n) ? "Baranda volcable" : /LONA/.test(n) ? "Lona" : /IDER|ISER|SIDF/.test(n) ? "Sider" : "s/d"; };
 const t1EnVentana = c => { const w = c.dia.getDay(); return (w >= 1 && w <= 5 && c.mLleg <= 930) || (w === 6 && c.mLleg <= 690); };
@@ -4477,7 +4478,7 @@ function t1Parse(R) {
     vac: ix("VACIO"), amb: ix("AMBAR"), ara: ix("ARACELLI"), ste: ix("STELLA"), bar: ix("BARRILES"), chep: ix("CHEP"), obs: ix("OBSERVACION")};
   const out = [];
   R.slice(1).forEach((r, i) => {
-    const dia = t1Dia(r[c.f]), mLleg = t1Min(r[c.lle]); if (!dia) return;
+    const dia = t1Dia(r[c.f]), mLleg = t1Min(r[c.lle]); if (!dia || dia.getTime() > Date.now() + 2 * 864e5) return;   // fechas mal tipeadas (ej. 2027)
     const lleg = mLleg != null ? t1At(dia, mLleg) : null, ds = t1Dia(r[c.fs]), ms = t1Min(r[c.hs]);
     let sal = ds && ms != null ? t1At(ds, ms) : null;
     if (sal != null && (lleg == null || sal < lleg - 3600000 || sal > lleg + 4 * 864e5)) sal = null;
@@ -4523,7 +4524,9 @@ const t1Hs = m => m == null ? "–" : `${Math.floor(m / 60)}:${String(Math.round
 const t1Mn = m => m == null ? "–" : `${nf0.format(Math.round(m))} min`;
 function t1Res(xs) {
   const comp = xs.filter(x => x.completo), ven = xs.filter(x => x.ventana);
-  return {n: xs.length, comp: comp.length, cob: xs.length ? comp.length / xs.length : null,
+  const h0 = new Date(); h0.setHours(0, 0, 0, 0); const eleg = xs.filter(x => x.dia.getTime() < h0.getTime() - 864e5);   // los de ayer y hoy pueden seguir en el predio
+  const compE = eleg.filter(x => x.completo).length;
+  return {n: xs.length, comp: comp.length, nE: eleg.length, compE, cob: eleg.length ? compE / eleg.length : null,
     perm: t1Prom(comp, "perm"), esp: t1Prom(comp, "esp"), desc: t1Prom(xs.filter(x => x.desc != null && x.desc <= 720), "desc"), post: t1Prom(comp, "post"),
     ventana: xs.length ? ven.length / xs.length : null, enDia: ven.length ? ven.filter(x => x.enDia).length / ven.length : null, enDiaTot: xs.length ? xs.filter(x => x.enDia).length / xs.length : null,
     permVen: t1Prom(ven.filter(x => x.completo), "perm"), vacios: xs.filter(x => x.vacio === true).length, conEnv: xs.filter(x => x.vacio === false).length,
@@ -4667,7 +4670,7 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
   const ac = T1.cfg?.acciones || [], acWps = ac.filter(a => a.kpi === "WPS"), acAtct = ac.filter(a => a.kpi !== "WPS");
   // ---- requisitos DPO
   const req = [
-    ["R6.3.1", "ATCT monitoreado en todos los camiones (descarga y reabastecimiento)", r.cob >= .9, `${nf0.format(r.comp)} de ${nf0.format(r.n)} camiones del mes con los cuatro horarios (${fPct(r.cob)}).${r.cob < .9 ? " Completar los horarios que faltan (ver “Registro incompleto”)." : ""}`],
+    ["R6.3.1", "ATCT monitoreado en todos los camiones (descarga y reabastecimiento)", r.cob >= .9, `${nf0.format(r.compE)} de ${nf0.format(r.nE)} camiones del mes con los cuatro horarios (${fPct(r.cob)}; no cuentan los de ayer y hoy, que pueden seguir en el predio).${r.cob < .9 ? " Completar los horarios que faltan (ver “Registro incompleto”)." : ""}`],
     ["R6.3.2", "WPS monitoreado y con acciones de mejora", wpsM.length > 0 && acWps.length > 0, wpsM.length ? `${nf0.format(wpsM.length)} viajes cruzados con la planilla de abastecimiento · ${acWps.length ? acWps.length + " acciones de WPS cargadas" : "falta cargar acciones de WPS en el plan"}` : "Sin viajes cruzados con la planilla de abastecimiento (el TR INGRESO tiene que coincidir con el DT)."],
     ["R6.3.3", "Resultados del ATCT analizados", r.comp > 0, "Estratificación por etapa, ventana de corte, histogramas, ranking por transporte y registro de camiones fuera de meta en esta pestaña."],
     ["R6.3.4", "Objetivos comunicados, acciones y tendencia positiva (4 meses)", acAtct.length > 0 && tend.perm === true, `${T1.cfg?.metas ? "Metas definidas" : "Metas por defecto (definilas abajo)"} · ${acAtct.length} acciones de ATCT · tendencia ATCT últimos 4 meses: ${tend.perm == null ? "sin datos suficientes" : tend.perm ? "mejora ✓" : "empeora ✗"}`]];
