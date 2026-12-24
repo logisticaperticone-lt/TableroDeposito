@@ -4457,7 +4457,8 @@ PAGINAS.ped = {t: "Gestión de pedidos", sinFiltros: true, r() {
 // WPS (peso por viaje) = cruce del TR INGRESO con el DT de la planilla ABASTECIMIENTO 2026 (pallets, HL, bultos) × peso por bulto
 // de Chess (deposito_docs/stock_api.peso). Metas y plan de acción: deposito_config/t1_cfg (los editan los admins).
 const T1_ID = "1ZoyxCdlJCz40Yl13XILkTX5EdcuDYh1V8XiPwEf8DDg";
-const T1_URL = () => `https://docs.google.com/spreadsheets/d/${T1_ID}/gviz/tq?tqx=out:csv&sheet=Interplantas&headers=1&_=${Date.now()}`;
+// export CSV (valores tal cual se tipearon: gviz deja vacía una hora cargada sin los dos puntos, ej. "1539")
+const T1_URL = () => `https://docs.google.com/spreadsheets/d/${T1_ID}/export?format=csv&gid=872774685&_=${Date.now()}`;
 const T1 = {d: null, cargando: false, error: null, t: null, cfg: null, cfgListo: false, peso: null};
 const T1_META = {perm: 8, desc: 45, enDia: 0.95, ventana: 0.7, wps: 26};
 const T1_COL = {esp: "#9fb8d9", desc: "#3b6fb6", sal: "#e08a00", ok: "#2fae6b", mal: "#d64545", tard: "#e08a00"};
@@ -4486,7 +4487,7 @@ function t1Parse(R) {
     const ubicar = (m, ref) => { if (m == null || ref == null) return null;
       for (let k = 0; k < 4; k++) { const d = new Date(dia); d.setDate(d.getDate() + k); const x = t1At(d, m);
         if (x >= ref - 1800000 && (sal == null || x <= sal + 1800000)) return x; } return null; };
-    const ini = ubicar(t1Min(r[c.ini]), lleg), fin = ubicar(t1Min(r[c.fin]), ini);
+    const ini = ubicar(t1Min(r[c.ini]), lleg ?? dia.getTime()), fin = ubicar(t1Min(r[c.fin]), ini);
     const min = (a, b) => a != null && b != null ? Math.max(0, (b - a) / 60000) : null;
     const env = ["amb", "ara", "ste", "bar"].reduce((a, k) => a + (abNum(r[c[k]]) || 0), 0);
     const tri = String(r[c.tri] || "").match(/\d{7,}/g) || [];
