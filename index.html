@@ -4539,6 +4539,7 @@ function t1Wps(xs) {
   const pesos = T1.peso ? Object.values(T1.peso).map(Number).filter(v => v > 0).sort((a, b) => a - b) : [], med = pesos[Math.floor(pesos.length / 2)] || 0;
   const div = med > 500 ? 1e6 : 1000;   // pesoBulto en kg (si viniera en gramos se ajusta)
   const claves = [...porDt.keys()].map(String);
+  const finConDt = new Set((AB.d?.filas || []).filter(r => r.dt?.length && +r.f.slice(8) >= 25).map(r => r.mes));   // meses con DT cargado a fin de mes
   for (const x of xs) {
     const todas = x.tri.flatMap(t => porDt.get(t) || []), fs = todas.filter(r => r.tipo === "ok" || r.tipo === "prog");
     x.wps = fs.length ? {pal: fs.reduce((a, r) => a + r.pal, 0), hl: fs.reduce((a, r) => a + r.hl, 0), bu: fs.reduce((a, r) => a + r.bu, 0),
@@ -4550,7 +4551,7 @@ function t1Wps(xs) {
     x.wpsMot = !x.tri.length ? (/RTO|REM/.test(norm(x.triTxt)) ? `Sin TR (trae remito “${x.triTxt}”: proveedor fuera de la planilla de abastecimiento)` : "Sin TR cargado en la planilla Interplantas")
       : todas.length ? "El DT figura en abastecimiento como anulado, NR o rechazado"
       : p ? `El TR tiene un dígito distinto al DT ${p} (¿error de tipeo?)`
-      : x.dia.getDate() <= 6 ? `El DT no está: seguramente salió de planta a fines de ${MESES_LARGO[+mesAnt.slice(5)]} y en esa hoja de abastecimiento no está cargado el DT`
+      : x.dia.getDate() <= 6 && !finConDt.has(mesAnt) ? `El DT no está: seguramente salió de planta a fines de ${MESES_LARGO[+mesAnt.slice(5)]} y en esa hoja de abastecimiento no está cargado el DT`
       : "El TR no está en la planilla de abastecimiento";
   }
   return xs.filter(x => x.wps);
