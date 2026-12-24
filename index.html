@@ -4499,9 +4499,9 @@ function t1Parse(R) {
   });
   // horarios intuidos: los camiones de un mismo día se descargan uno detrás del otro. Si falta el fin de descarga se toma el comienzo
   // del camión siguiente; si falta el comienzo, el fin del camión anterior. Quedan marcados con ⚠ (x.inf) y no cuentan como medidos para el R6.3.1.
-  const porDia = new Map(); for (const x of out) { if (!porDia.has(x.f)) porDia.set(x.f, []); porDia.get(x.f).push(x); }
-  const MAXG = 3 * 3600000;
-  for (const xs of porDia.values()) for (const x of xs) {
+  // se encadena por la hora real de descarga (no por FECHA: muchos llegan de noche y se descargan al otro día)
+  const MAXG = 3 * 3600000, xs = out.slice();
+  for (const x of out) {
     x.inf = [];
     if (x.ini != null && x.fin == null) {
       const sig = xs.filter(y => y !== x && y.ini != null && y.ini > x.ini && y.ini - x.ini <= MAXG).sort((a, b) => a.ini - b.ini)[0];
