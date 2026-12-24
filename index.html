@@ -4461,7 +4461,7 @@ const T1_URL = () => `https://docs.google.com/spreadsheets/d/${T1_ID}/gviz/tq?tq
 const T1 = {d: null, cargando: false, error: null, t: null, cfg: null, cfgListo: false, peso: null};
 const T1_META = {perm: 8, desc: 45, enDia: 0.95, ventana: 0.7, wps: 26};
 const T1_COL = {esp: "#9fb8d9", desc: "#3b6fb6", sal: "#e08a00", ok: "#2fae6b", mal: "#d64545", tard: "#e08a00"};
-const t1Min = s => { const m = String(s || "").match(/(\d{1,2})\s*[:;.,]+\s*(\d{2})/); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+const t1Min = s => { const m = String(s || "").match(/(\d{1,2})\s*[:;.,]+\s*(\d{2})/) || String(s || "").trim().match(/^(\d{1,2})(\d{2})$/); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
 const t1Dia = s => { const m = String(s || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m || +m[3] < 2025 || +m[3] > 2027) return null;
   const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getDate() === +m[1] ? d : null; };
 const t1At = (d, m) => d.getTime() + m * 60000;
@@ -4496,6 +4496,21 @@ function t1Parse(R) {
       esp: min(lleg, ini), desc: min(ini, fin), post: min(fin, sal), perm: min(lleg, sal),
       vacio: /^SI/.test(norm(r[c.vac])) ? true : /^NO/.test(norm(r[c.vac])) ? false : null, env, chep: abNum(r[c.chep]) || 0, obs: (r[c.obs] || "").trim()});
   });
+  // horarios intuidos: los camiones de un mismo día se descargan uno detrás del otro. Si falta el fin de descarga se toma el comienzo
+  // del camión siguiente; si falta el comienzo, el fin del camión anterior. Quedan marcados con ⚠ (x.inf) y no cuentan como medidos para el R6.3.1.
+  const porDia = new Map(); for (const x of out) { if (!porDia.has(x.f)) porDia.set(x.f, []); porDia.get(x.f).push(x); }
+  const MAXG = 3 * 3600000;
+  for (const xs of porDia.values()) for (const x of xs) {
+    x.inf = [];
+    if (x.ini != null && x.fin == null) {
+      const sig = xs.filter(y => y !== x && y.ini != null && y.ini > x.ini && y.ini - x.ini <= MAXG).sort((a, b) => a.ini - b.ini)[0];
+      if (sig && (x.sal == null || sig.ini <= x.sal)) { x.fin = sig.ini; x.inf.push("fin"); x.infRef = sig.pat; }
+    } else if (x.ini == null && x.fin != null && x.lleg != null) {
+      const ant = xs.filter(y => y !== x && y.fin != null && y.fin < x.fin && x.fin - y.fin <= MAXG).sort((a, b) => b.fin - a.fin)[0];
+      if (ant) { x.ini = Math.max(ant.fin, x.lleg); x.inf.push("ini"); x.infRef = ant.pat; }
+    }
+    if (x.inf.length) { const min = (a, b) => a != null && b != null ? Math.max(0, (b - a) / 60000) : null; x.esp = min(x.lleg, x.ini); x.desc = min(x.ini, x.fin); x.post = min(x.fin, x.sal); }
+  }
   for (const x of out) { x.ventana = x.mLleg != null && t1EnVentana(x); x.enDia = x.fin != null && new Date(x.fin).toDateString() === x.dia.toDateString();
     x.completo = x.lleg != null && x.ini != null && x.fin != null && x.sal != null && x.desc <= 720 && x.perm <= 96 * 60; }
   return out;
@@ -4525,7 +4540,7 @@ const t1Mn = m => m == null ? "–" : `${nf0.format(Math.round(m))} min`;
 function t1Res(xs) {
   const comp = xs.filter(x => x.completo), ven = xs.filter(x => x.ventana);
   const h0 = new Date(); h0.setHours(0, 0, 0, 0); const eleg = xs.filter(x => x.dia.getTime() < h0.getTime() - 864e5);   // los de ayer y hoy pueden seguir en el predio
-  const compE = eleg.filter(x => x.completo).length;
+  const compE = eleg.filter(x => x.completo && !x.inf?.length).length;
   return {n: xs.length, comp: comp.length, nE: eleg.length, compE, cob: eleg.length ? compE / eleg.length : null,
     perm: t1Prom(comp, "perm"), esp: t1Prom(comp, "esp"), desc: t1Prom(xs.filter(x => x.desc != null && x.desc <= 720), "desc"), post: t1Prom(comp, "post"),
     ventana: xs.length ? ven.length / xs.length : null, enDia: ven.length ? ven.filter(x => x.enDia).length / ven.length : null, enDiaTot: xs.length ? xs.filter(x => x.enDia).length / xs.length : null,
@@ -4753,8 +4768,10 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
   // ---- registro de camiones fuera de meta
   const fuera = dm.filter(x => (x.perm != null && x.perm > M.perm * 60) || (x.desc != null && x.desc > M.desc)).sort((a, b) => (b.perm || 0) - (a.perm || 0));
   const hh = ms => ms == null ? "–" : new Date(ms).toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit"});
+  const infTxt = x => `Horario intuido: la planilla no tiene el ${x.inf[0] === "fin" ? "fin" : "comienzo"} de descarga; se tomó el ${x.inf[0] === "fin" ? "comienzo de descarga del camión siguiente" : "fin de descarga del camión anterior"} (${x.infRef}). Confirmar y completar en la planilla (fila ${x.i}).`;
+  const hhI = (x, k) => x.inf?.includes(k) ? el("span", {title: infTxt(x), style: "color:#b06f00;font-weight:700;cursor:help;white-space:nowrap"}, "⚠ " + hh(x[k])) : hh(x[k]);
   const exp = () => csvDescarga(`camiones_fuera_de_meta_${perArch}.csv`, ["Fecha", "Patente", "Chofer", "Transporte", "Origen", "Producto", "TR ingreso", "Llegada", "Comienzo descarga", "Fin descarga", "Salida", "Espera (min)", "Descarga (min)", "Salida (min)", "Permanencia (h)", "En ventana", "Descargado en el día", "Motivo", "Observación"],
-    fuera.map(x => [x.f, x.pat, x.cho, x.tr, x.ori, x.prod, x.tri.join(" "), hh(x.lleg), hh(x.ini), hh(x.fin), hh(x.sal), x.esp == null ? "" : Math.round(x.esp), x.desc == null ? "" : Math.round(x.desc), x.post == null ? "" : Math.round(x.post),
+    fuera.map(x => [x.f, x.pat, x.cho, x.tr, x.ori, x.prod, x.tri.join(" "), hh(x.lleg), hh(x.ini) + (x.inf?.includes("ini") ? " (intuido)" : ""), hh(x.fin) + (x.inf?.includes("fin") ? " (intuido)" : ""), hh(x.sal), x.esp == null ? "" : Math.round(x.esp), x.desc == null ? "" : Math.round(x.desc), x.post == null ? "" : Math.round(x.post),
       x.perm == null ? "" : +(x.perm / 60).toFixed(1), x.ventana ? "Sí" : "No", x.enDia ? "Sí" : "No", t1Motivos(x, M).join(" / "), x.obs]));
   const mot = new Map(); for (const x of fuera) for (const m of t1Motivos(x, M)) mot.set(m, (mot.get(m) || 0) + 1);
   p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, `Camiones fuera de meta (${fuera.length})`),
@@ -4762,13 +4779,18 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
       fuera.length ? el("button", {class: "btn", onclick: exp}, "Descargar (CSV)") : null),
     el("div", {class: "nota", style: "margin:2px 0 6px"}, `Registro de las patentes que impactan en el indicador (ATCT > ${M.perm} h o descarga > ${M.desc} min), con el motivo según los horarios.`),
     fuera.length ? tablaSimple(["Fecha", "Patente", "Transporte", "Origen", "Llegada", "Descarga", "Salida", "Espera", "Descarga", "Permanencia", "Motivo"],
-      fuera.slice(0, 200).map(x => [fechaCorta(x.f), el("b", {}, x.pat), x.tr, x.ori, hh(x.lleg), `${hh(x.ini)}–${hh(x.fin)}`, hh(x.sal), t1Hs(x.esp), t1Mn(x.desc), el("b", {style: col(false)}, t1Hs(x.perm)), t1Motivos(x, M).join(" / ")]), 340)
+      fuera.slice(0, 200).map(x => [fechaCorta(x.f), el("b", {}, x.pat), x.tr, x.ori, hh(x.lleg), x.inf?.length ? el("span", {}, hhI(x, "ini"), "–", hhI(x, "fin")) : `${hh(x.ini)}–${hh(x.fin)}`, hh(x.sal), t1Hs(x.esp), t1Mn(x.desc), el("b", {style: col(false)}, t1Hs(x.perm)), t1Motivos(x, M).join(" / ")]), 340)
       : el("div", {class: "nota"}, "Ningún camión fuera de meta en el mes.")));
+  // ---- horarios intuidos
+  const intu = dm.filter(x => x.inf?.length);
+  if (intu.length) p.append(el("div", {class: "card", style: "border-left:4px solid #e0a000"}, el("h3", {style: "margin:0 0 4px"}, `⚠ Horarios intuidos (${intu.length})`),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "La planilla no tiene uno de los horarios de descarga. Como los camiones del mismo día se descargan uno detrás del otro, el fin de descarga que falta se toma del comienzo del camión siguiente (o el comienzo, del fin del anterior). Se usan en los promedios, pero no cuentan como medidos para el R6.3.1: hay que confirmarlos y completarlos en la planilla."),
+    tablaSimple(["Fecha", "Patente", "Llegada", "Comienzo", "Fin", "Salida", "Tomado de", "Fila"], intu.map(x => [fechaCorta(x.f), el("b", {}, x.pat), hh(x.lleg), hhI(x, "ini"), hhI(x, "fin"), hh(x.sal), x.infRef, String(x.i)]), 260)));
   // ---- registro incompleto (R6.3.1: todos los camiones)
-  const inc = dm.filter(x => !x.completo);
-  if (inc.length) p.append(el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Registro incompleto (${inc.length} camiones sin los cuatro horarios)`),
+  const inc = dm.filter(x => !x.completo || x.inf?.length);
+  if (inc.length) p.append(el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Registro incompleto (${inc.length} camiones sin los cuatro horarios medidos, incluye los intuidos)`),
     el("div", {class: "nota"}, "Para el R6.3.1 tienen que estar medidos todos los camiones. Son los renglones de la hoja Interplantas que hay que completar (fila de la planilla entre paréntesis)."),
-    tablaSimple(["Fecha", "Patente", "Transporte", "Llegada", "Comienzo", "Fin", "Salida", "Fila"], inc.map(x => [fechaCorta(x.f), x.pat, x.tr, hh(x.lleg), hh(x.ini), hh(x.fin), hh(x.sal), String(x.i)]), 260)));
+    tablaSimple(["Fecha", "Patente", "Transporte", "Llegada", "Comienzo", "Fin", "Salida", "Fila"], inc.map(x => [fechaCorta(x.f), x.pat, x.tr, hh(x.lleg), hhI(x, "ini"), hhI(x, "fin"), hh(x.sal), String(x.i)]), 260)));
   // ---- comunicación (R6.3.4)
   const resumen = () => [`Tiempo de ciclo del camión T1 · ${perTxt}`, `Camiones recibidos: ${r.n}`, `ATCT (permanencia): ${t1Hs(r.perm)} (meta ${M.perm} h) ${okM.perm ? "✅" : "❌"}`,
     `Descarga promedio: ${t1Mn(r.desc)} (meta ${M.desc} min) ${okM.desc ? "✅" : "❌"}`, `Arribos en ventana: ${fPct(r.ventana)} (meta ${fPct(M.ventana)}) ${okM.ventana ? "✅" : "❌"}`,
