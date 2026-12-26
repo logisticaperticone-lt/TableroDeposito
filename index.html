@@ -4843,7 +4843,267 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
   p.append(t1PlanAccion(), t1PanelMetas(M));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t1"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ 6.2 PROGRAMACIÓN DE CARGA ENTRANTE T1 (subpestaña de Gestión de Abastecimiento)
+// Agenda de franjas horarias para la descarga de los interplantas según la capacidad de recepción (docks, autoelevadores, tiempo de
+// descarga real de la hoja Interplantas) y la demanda: camiones que vienen en camino o programados en la planilla ABASTECIMIENTO 2026
+// (fecha de despacho + días de tránsito medidos cruzando el DT con la llegada real). Si no hay programación, usa el promedio por día.
+// SLA con abastecimiento: arribos en ventana (Interplantas) y precisión del producto (Observaciones del control en ABASTECIMIENTO).
+// Configuración, SLA y plan de acción: deposito_config/t62_cfg (los editan los admins).
+const T62 = {cfg: null, listo: false};
+const T62_DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const T62_TURNOS = [["n", "Noche", 0, 6], ["m", "Mañana", 6, 14], ["t", "Tarde", 14, 22]];
+// valores iniciales (los dio Ivo el 26/12/2026): 3 docks compartidos con la carga de reparto; martes a sábado 2 AE a la mañana y 2 a
+// la tarde; los lunes 1 AE de 0 a 6, 1 a la mañana y 2 a la tarde. Recepción = ventana de corte (L a V 15:30, sáb 11:30).
+const T62_BASE = {
+  docks: 3, pctAe: 0.5, margen: 0.2, palCamion: 0,
+  ae: {1: {n: 1, m: 1, t: 2}, 2: {n: 0, m: 2, t: 2}, 3: {n: 0, m: 2, t: 2}, 4: {n: 0, m: 2, t: 2}, 5: {n: 0, m: 2, t: 2}, 6: {n: 0, m: 2, t: 2}, 0: {n: 0, m: 0, t: 0}},
+  hor: {1: [0, 930], 2: [360, 930], 3: [360, 930], 4: [360, 930], 5: [360, 930], 6: [360, 690], 0: null},
+  sla: {metaVentana: 0.7, metaPrecision: 0.95, firmado: "", contraparte: "", link: ""}, acciones: [], guardado: false};
+const t62Cfg = () => { const c = T62.cfg || {}; return {...T62_BASE, ...c, ae: {...T62_BASE.ae, ...(c.ae || {})}, hor: {...T62_BASE.hor, ...(c.hor || {})}, sla: {...T62_BASE.sla, ...(c.sla || {})}}; };
+async function cargarT62Cfg() {
+  if (T62.listo || LOCAL()) { T62.listo = true; return; }
+  try { T62.cfg = (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, "t62_cfg"))).data() || null; } catch (e) { T62.cfg = null; }
+  T62.listo = true; refrescar();
+}
+async function t62Guardar(datos, aviso) {
+  if (!D.esAdmin) return;
+  const c = {...t62Cfg(), ...datos, guardado: true};
+  if (await guardarCfg("t62_cfg", c, aviso || "Guardado: ya lo ven todos.")) { T62.cfg = c; refrescar(); }
+}
+const t62Hm = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const t62Iso = d => d.toLocaleDateString("sv-SE");
+const t62Dia = iso => new Date(iso + "T12:00:00");
+// capacidad de cada franja de una hora del día de la semana w: camiones por hora = min(docks, AE × % para T1) × 60 / descarga
+function t62Franjas(c, w, desc) {
+  const h = c.hor[w]; if (!h) return [];
+  const out = [];
+  for (let m = Math.floor(h[0] / 60) * 60; m < h[1]; m += 60) {
+    const ini = Math.max(m, h[0]), fin = Math.min(m + 60, h[1]), fr = (fin - ini) / 60; if (fr <= 0) continue;
+    const tu = T62_TURNOS.find(t => m / 60 >= t[2] && m / 60 < t[3]), ae = tu ? (c.ae[w]?.[tu[0]] || 0) : 0;
+    const cap = Math.min(c.docks, ae * c.pctAe) * 60 / desc * fr;
+    out.push({ini, fin, cap, util: cap * (1 - c.margen), ae, tu: tu ? tu[1] : "–"});
+  }
+  return out;
+}
+// reparte los camiones esperados en las franjas, de la primera a la última, sin pasar la capacidad útil (deja libre el margen)
+function t62Asignar(fr, n) {
+  let acc = 0, quedan = n;
+  for (const f of fr) { f.asig = 0; acc += f.util; while (acc >= 1 - 1e-9 && quedan > 0) { f.asig++; acc -= 1; quedan--; } }
+  return quedan;   // los que no entran en el día
+}
+// datos medidos: descarga promedio, camiones por día de la semana, días de tránsito planta → depósito y pallets por camión
+function t62Medidos(dRec) {
+  const desc = t1Prom(dRec.filter(x => x.desc != null && x.desc <= 240 && !x.inf?.length), "desc") || 45;
+  const porDia = new Map(); for (const x of T1.d || []) { const k = x.f; porDia.set(k, (porDia.get(k) || 0) + 1); }
+  const desde = new Date(); desde.setDate(desde.getDate() - 84); const hoyIso = t62Iso(new Date());
+  const wd = T62_DIAS.map(() => []);
+  for (let d = new Date(desde); t62Iso(d) < hoyIso; d.setDate(d.getDate() + 1)) wd[d.getDay()].push(porDia.get(t62Iso(d)) || 0);
+  const est = wd.map(a => { const s = a.slice().sort((x, y) => x - y); return {prom: a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, p90: s.length ? s[Math.min(s.length - 1, Math.floor(s.length * .9))] : 0, max: s.length ? s[s.length - 1] : 0, dias: a.length}; });
+  let tr = [], pal = [];
+  if (AB.d) for (const x of t1Wps(dRec)) {
+    const f0 = x.wps.filas.map(r => r.f).sort()[0]; if (f0) { const dd = Math.round((x.dia - t62Dia(f0)) / 864e5); if (dd >= 0 && dd <= 7) tr.push(dd); }
+    if (x.wps.pal > 0) pal.push(x.wps.pal);
+  }
+  tr.sort((a, b) => a - b);
+  return {desc, est, transito: tr.length ? tr[Math.floor(tr.length / 2)] : 1, nTr: tr.length, palCam: pal.length ? pal.reduce((a, b) => a + b, 0) / pal.length : 28, nPal: pal.length};
+}
+// camiones esperados por día: lo despachado sin control de llegada y lo programado en ABASTECIMIENTO, corrido los días de tránsito
+function t62Esperados(med, palCam, dias) {
+  const hoy = t62Iso(new Date()), lim = new Date(); lim.setDate(lim.getDate() - med.transito - 3);
+  const porDia = new Map();
+  for (const r of AB.d?.filas || []) {
+    if (!(r.tipo === "ok" || r.tipo === "prog") || r.obs || r.f < t62Iso(lim)) continue;   // con Observaciones = ya llegó (control hecho)
+    const d = t62Dia(r.f); d.setDate(d.getDate() + med.transito);
+    let k = t62Iso(d); if (k < hoy) k = hoy;   // atrasados: se esperan hoy
+    porDia.set(k, (porDia.get(k) || 0) + r.pal);
+  }
+  return dias.map(iso => { const pal = porDia.get(iso) || 0, w = t62Dia(iso).getDay();
+    return {iso, w, pal, prog: Math.ceil(pal / palCam - 0.15), hist: Math.round(med.est[w].prom)}; });
+}
+// precisión del producto: viajes (DT) controlados en ABASTECIMIENTO y los que tuvieron diferencias en el control de llegada
+function t62Precision(filas) {
+  const v = new Map();
+  for (const r of filas) { if (r.tipo !== "ok" || !r.dt?.length || !r.obs) continue; const k = r.dt[0];
+    if (!v.has(k)) v.set(k, {dt: k, f: r.f, mes: r.mes, cen: r.cen, dif: false, obs: new Set()});
+    const x = v.get(k); x.obs.add(r.obs); if (/MENOS|MAS DE|MÁS DE|FALT|SOBR|ROT|DIFER|MAL ESTADO/.test(norm(r.obs))) x.dif = true; }
+  return [...v.values()];
+}
+function t62PanelCap(c, med) {
+  const ed = D.esAdmin, ins = {ae: {}, hor: {}};
+  const num = (v, w = 56) => { const i = numIn(v === 0 ? "0" : v); i.style.width = w + "px"; i.disabled = !ed; return i; };
+  const iDocks = num(c.docks), iPct = num(Math.round(c.pctAe * 100)), iMar = num(Math.round(c.margen * 100)), iPal = num(c.palCamion || "", 64);
+  iPal.placeholder = nf1.format(med.palCam);
+  const hm = el => { const m = String(el.value).match(/^(\d{1,2}):?(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+  const filas = [1, 2, 3, 4, 5, 6, 0].map(w => {
+    ins.ae[w] = Object.fromEntries(T62_TURNOS.map(t => [t[0], num(c.ae[w]?.[t[0]] ?? 0, 44)]));
+    const h = c.hor[w], a = el("input", {class: "inp", value: h ? t62Hm(h[0]) : "", placeholder: "cerrado", style: "width:70px;min-width:0"}), b = el("input", {class: "inp", value: h ? t62Hm(h[1]) : "", style: "width:70px;min-width:0"});
+    a.disabled = b.disabled = !ed; ins.hor[w] = [a, b];
+    const cap = t62Franjas(c, w, med.desc).reduce((s, f) => s + f.util, 0);
+    return [T62_DIAS[w], ...T62_TURNOS.map(t => ins.ae[w][t[0]]), el("span", {}, a, " a ", b), el("b", {}, cap ? nf1.format(cap) : "–")];
+  });
+  return el("details", {class: "card", open: !c.guardado},
+    el("summary", {style: "cursor:pointer;font-weight:700"}, "⚙ Capacidad de recepción" + (T62.cfg?.por ? ` · último cambio ${T62.cfg.por.split("@")[0]}` : c.guardado ? "" : " · valores iniciales, revisalos y guardalos")),
+    el("div", {class: "nota"}, `Camiones por hora en cada franja = mín(docks, autoelevadores del turno × % que se dedica a descargar T1) × 60 ÷ descarga promedio (${t1Mn(med.desc)}, medida en la hoja Interplantas en los últimos 2 meses). El margen queda libre para camiones demorados o que llegan fuera de su franja (el manual sugiere 10% a 25%). Los docks también se usan para cargar los camiones de reparto: el % de autoelevador es lo que queda para descargar.`),
+    el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;margin:8px 0"},
+      el("label", {}, "Docks ", iDocks), el("label", {}, "% del autoelevador para descargar T1 ", iPct, " %"), el("label", {}, "Margen libre ", iMar, " %"),
+      el("label", {title: "Vacío = el promedio medido cruzando Interplantas con Abastecimiento"}, "Pallets por camión ", iPal)),
+    tablaSimple(["Día", "AE noche (0-6)", "AE mañana (6-14)", "AE tarde (14-22)", "Horario de recepción", "Camiones/día (útil)"], filas, 400),
+    ed ? el("button", {class: "btn prim", style: "margin-top:8px", onclick: () => {
+      const ae = {}, hor = {};
+      for (const w of [0, 1, 2, 3, 4, 5, 6]) { ae[w] = Object.fromEntries(T62_TURNOS.map(t => [t[0], parseNum(ins.ae[w][t[0]].value)]));
+        const [a, b] = ins.hor[w].map(hm); hor[w] = a != null && b != null && b > a ? [a, b] : null; }
+      t62Guardar({docks: parseNum(iDocks.value) || 1, pctAe: Math.min(1, parseNum(iPct.value) / 100), margen: Math.min(.6, parseNum(iMar.value) / 100), palCamion: parseNum(iPal.value), ae, hor}, "Capacidad guardada: ya la ven todos."); }}, "Guardar capacidad")
+      : el("div", {class: "nota"}, "Solo los admins pueden cambiar la capacidad."));
+}
+function t62PanelSla(c) {
+  const s = c.sla, ed = D.esAdmin;
+  const iV = numIn(Math.round(s.metaVentana * 100)), iP = numIn(Math.round(s.metaPrecision * 100)), iF = el("input", {class: "inp", type: "date", value: s.firmado || "", style: "width:150px"});
+  const iC = el("input", {class: "inp", value: s.contraparte || "", placeholder: "Ej.: Abastecimiento / Gestión de pedidos (nombre)", style: "min-width:260px"}), iL = el("input", {class: "inp", value: s.link || "", placeholder: "Link al documento firmado (Drive)", style: "min-width:260px"});
+  [iV, iP, iF, iC, iL].forEach(i => i.disabled = !ed);
+  return el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, "📄 Acuerdo de nivel de servicio (SLA) con abastecimiento" + (s.firmado ? ` · firmado el ${fechaCorta(s.firmado)}` : " · sin firmar")),
+    el("div", {class: "nota"}, "El SLA define la ventana de llegada (lunes a viernes hasta las 15:30, sábados hasta las 11:30), la precisión del producto, los responsables y qué se hace ante un desvío. El R6.2.2 pide que esté definido y que se siga: cargá la fecha de firma y el link al documento."),
+    el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:8px"},
+      el("label", {}, "Meta de arribos en ventana ", iV, " %"), el("label", {}, "Meta de cargas sin diferencias ", iP, " %"), el("label", {}, "Firmado el ", iF), iC, iL,
+      s.link ? el("a", {href: s.link, target: "_blank", rel: "noopener"}, "Abrir documento") : null),
+    ed ? el("button", {class: "btn prim", style: "margin-top:8px", onclick: () => t62Guardar({sla: {metaVentana: parseNum(iV.value) / 100, metaPrecision: parseNum(iP.value) / 100, firmado: iF.value, contraparte: iC.value.trim(), link: iL.value.trim()}}, "SLA guardado.")}, "Guardar SLA")
+      : el("div", {class: "nota"}, "Solo los admins pueden cambiar el SLA."));
+}
+function t62PlanAccion(c) {
+  const ac = c.acciones || [], ed = D.esAdmin;
+  const est = {pend: ["Pendiente", "#e08a00"], curso: ["En curso", "#3b6fb6"], ok: ["Hecha", "#2fae6b"]};
+  const nueva = {fecha: el("input", {class: "inp", type: "date", value: t62Iso(new Date()), style: "width:140px"}),
+    kpi: el("select", {class: "inp", style: "min-width:0"}, ...["Arribos en ventana", "Precisión del producto", "Franjas / capacidad", "Comunicación con planta"].map(t => el("option", {}, t))),
+    prob: el("input", {class: "inp", placeholder: "Problema / causa (ej.: el 40% de los camiones de Mendoza llega después de las 20)", style: "flex:2;min-width:200px"}),
+    acc: el("input", {class: "inp", placeholder: "Acción", style: "flex:2;min-width:200px"}),
+    resp: el("input", {class: "inp", placeholder: "Responsable", style: "width:130px"}), venc: el("input", {class: "inp", type: "date", style: "width:140px"})};
+  const guardar = lista => t62Guardar({acciones: lista});
+  return el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Plan de acción (R6.2.3)"),
+    el("div", {class: "nota", style: "margin:0 0 8px"}, "Acciones para resolver los problemas y mejorar el cumplimiento del SLA: arribos fuera de ventana, diferencias de producto, falta de capacidad en alguna franja. Es la evidencia que pide el auditor."),
+    ac.length ? tablaSimple(["Fecha", "Indicador", "Problema / causa", "Acción", "Responsable", "Vence", "Estado", ""], ac.map((a, i) => [fechaCorta(a.fecha), a.kpi, a.prob, a.acc, a.resp || "", a.venc ? fechaCorta(a.venc) : "",
+      ed ? el("select", {class: "inp", style: "min-width:0", onchange: e => { const l = ac.slice(); l[i] = {...a, est: e.target.value}; guardar(l); }}, ...Object.entries(est).map(([k, [t]]) => { const o = el("option", {value: k}, t); if ((a.est || "pend") === k) o.selected = true; return o; }))
+        : el("b", {style: `color:${est[a.est || "pend"][1]}`}, est[a.est || "pend"][0]),
+      ed ? el("button", {class: "btn", style: "margin:0;padding:2px 8px", title: "Borrar", onclick: () => { if (confirm("¿Borrar esta acción?")) guardar(ac.filter((_, j) => j !== i)); }}, "✕") : ""]), 360)
+      : el("div", {class: "nota"}, "Todavía no hay acciones cargadas."),
+    ed ? el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"}, nueva.fecha, nueva.kpi, nueva.prob, nueva.acc, nueva.resp, nueva.venc,
+      el("button", {class: "btn prim", style: "margin:0", onclick: () => { if (!nueva.acc.value.trim()) return mostrarAviso("Escribí la acción.", "warn");
+        guardar([...ac, {fecha: nueva.fecha.value, kpi: nueva.kpi.value, prob: nueva.prob.value.trim(), acc: nueva.acc.value.trim(), resp: nueva.resp.value.trim(), venc: nueva.venc.value, est: "pend"}]); }}, "Agregar acción")) : null);
+}
+const T62_AYUDA = [["Qué pide el 6.2", "R6.2.1 (llave): las descargas T1 se planifican por franja horaria según la capacidad de recepción, y alcanza para la política de stock. R6.2.2: hay un SLA con abastecimiento (ventana de llegada y precisión del producto) y se sigue. R6.2.3: hay acciones para mejorar el SLA. Puntaje: 5 = los tres; 3 = R6.2.1 y uno más; 1 = solo R6.2.1; 0 = sin R6.2.1."],
+  ["Capacidad", "Camiones por hora = mín(docks, autoelevadores del turno × % para descargar T1) × 60 ÷ descarga promedio. La descarga promedio sale de la hoja Interplantas. Se deja libre el margen (10% a 25% según el manual) para demorados y llegadas fuera de franja."],
+  ["Camiones esperados", "Lo que figura en la planilla ABASTECIMIENTO como despachado sin control de llegada o programado, corrido los días de tránsito (medidos cruzando el DT con la llegada real en Interplantas) y pasado a camiones con los pallets por camión. Si un día no tiene nada programado, se usa el promedio de ese día de la semana de las últimas 12 semanas."],
+  ["Agenda", "Reparte los camiones esperados en las franjas, de la primera a la última, sin pasar la capacidad útil. Lo que no entra queda marcado: hay que extender el horario, sumar autoelevadores o pedirle a planta que lo mande otro día. El botón “Copiar agenda” arma el texto para mandarle a planta / transportes."],
+  ["SLA", "Arribos en ventana = camiones que llegan de lunes a viernes hasta las 15:30 o los sábados hasta las 11:30 (la misma ventana de la 6.3). Precisión = viajes controlados en ABASTECIMIENTO sin “Menos/Más de lo solicitado” ni roturas en Observaciones."]];
+PAGINAS.t62 = {t: "6.2 - Programación T1", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...T62_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  if (!T1.d && !T1.error && !T1.cargando) cargarT1();
+  if (!AB.d && !AB.error && !AB.cargando) cargarAbas();
+  if (!T1.cfgListo) cargarT1Cfg();
+  if (!T62.listo) cargarT62Cfg();
+  if (T1.error) { p.append(el("div", {class: "card"}, T1.error, " ", el("button", {class: "btn", onclick: () => cargarT1(true)}, "Reintentar"))); return p; }
+  if (!T1.d || !T62.listo) { p.append(el("div", {class: "card"}, "Leyendo la planilla SIC Interplantas…")); return p; }
+  const c = t62Cfg(), hoy = new Date(), hace60 = new Date(); hace60.setDate(hace60.getDate() - 60);
+  const dRec = T1.d.filter(x => x.dia >= hace60), med = t62Medidos(dRec), palCam = c.palCamion > 0 ? c.palCamion : med.palCam;
+  // ---- agenda de los próximos 7 días
+  const dias = Array.from({length: 8}, (_, i) => { const d = new Date(hoy); d.setDate(d.getDate() + i); return t62Iso(d); }).filter(iso => c.hor[t62Dia(iso).getDay()]).slice(0, 7);
+  const esp = AB.d ? t62Esperados(med, palCam, dias) : dias.map(iso => { const w = t62Dia(iso).getDay(); return {iso, w, pal: 0, prog: 0, hist: Math.round(med.est[w].prom)}; });
+  const ahora = hoy.getHours() * 60 + hoy.getMinutes(), hoyIso = t62Iso(hoy);
+  let arrastre = 0;   // los que no entran en un día pasan al siguiente
+  const agenda = esp.map(e => { const fr = t62Franjas(c, e.w, med.desc);
+    if (e.iso === hoyIso) for (const f of fr) if (f.fin <= ahora) { f.cap = 0; f.util = 0; f.paso = true; } else if (f.ini < ahora) { const k = (f.fin - ahora) / (f.fin - f.ini); f.cap *= k; f.util *= k; }
+    const base = e.prog || e.hist, ant = arrastre, n = base + ant, sobra = t62Asignar(fr, n); arrastre = sobra;
+    const cap = fr.reduce((s, f) => s + f.cap, 0), asig = fr.reduce((s, f) => s + f.asig, 0); return {...e, fr, n, base, ant, fuente: e.prog ? "programado" : "promedio", sobra, cap, asig, libre: cap ? 1 - asig / cap : null}; });
+  const hMin = Math.min(...agenda.flatMap(a => a.fr.map(f => Math.floor(f.ini / 60)))), hMax = Math.max(...agenda.flatMap(a => a.fr.map(f => Math.ceil(f.fin / 60))));
+  const horas = isFinite(hMin) ? Array.from({length: hMax - hMin}, (_, i) => hMin + i) : [];
+  // ---- capacidad vs demanda por día de la semana (política de stock)
+  // los camiones que llegan un día sin recepción (ej. domingo) se descargan el próximo día con recepción: se suman a ese día
+  const carga = med.est.map(e => ({prom: e.prom, p90: e.p90, max: e.max, de: []}));
+  for (const w of [0, 1, 2, 3, 4, 5, 6]) if (!c.hor[w] && med.est[w].prom > 0) { let k = (w + 1) % 7; while (!c.hor[k] && k !== w) k = (k + 1) % 7;
+    if (k !== w) { carga[k].prom += med.est[w].prom; carga[k].p90 += med.est[w].p90; carga[k].max += med.est[w].max; carga[k].de.push(w); } }
+  const cob = [1, 2, 3, 4, 5, 6, 0].filter(w => c.hor[w]).map(w => { const util = t62Franjas(c, w, med.desc).reduce((s, f) => s + f.util, 0), e = carga[w];
+    return {w, util, ...e, ok: e.prom <= util + 1e-9, okP90: e.p90 <= util / (1 - c.margen) + 1e-9}; });
+  const faltaCap = cob.filter(x => !x.ok);
+  // ---- SLA: período
+  const meses = [...new Set(T1.d.map(x => x.mes))].sort(), mesAct = t62Iso(hoy).slice(0, 7), ultMes = meses.includes(mesAct) ? mesAct : meses[meses.length - 1];
+  const selM = (ST.t62Meses || []).filter(m => meses.includes(m)), mSel = selM.length ? selM : [ultMes];
+  const dm = T1.d.filter(x => mSel.includes(x.mes)), venT = dm.filter(x => x.mLleg != null), enV = venT.filter(x => x.ventana).length;
+  const prec = AB.d ? t62Precision(AB.d.filas) : [], precM = prec.filter(v => mSel.includes(v.mes)), sinDif = precM.filter(v => !v.dif).length;
+  const pVen = venT.length ? enV / venT.length : null, pPrec = precM.length ? sinDif / precM.length : null;
+  const hace120 = new Date(); hace120.setDate(hace120.getDate() - 120);
+  const acRec = (c.acciones || []).filter(a => a.fecha && a.fecha >= t62Iso(hace120));
+  // ---- requisitos DPO
+  const req = [
+    ["R6.2.1", "Franjas horarias según la capacidad de recepción, suficientes para la política de stock", c.guardado && !faltaCap.length,
+      !c.guardado ? "Falta revisar y guardar la capacidad de recepción (abajo). Mientras tanto se usan los valores iniciales." : faltaCap.length ? `La capacidad útil no alcanza el promedio de camiones de: ${faltaCap.map(x => T62_DIAS[x.w]).join(", ")}. Extender el horario de recepción o sumar autoelevadores esos días.` : "Capacidad definida por día y turno; la agenda reparte los camiones esperados dejando libre el margen. Falta que se use: compartirla con planta y transportes (Copiar agenda)."],
+    ["R6.2.2", "SLA con abastecimiento definido y seguido (ventana de llegada y precisión del producto)", !!c.sla.firmado && venT.length > 0,
+      `${c.sla.firmado ? `SLA firmado el ${fechaCorta(c.sla.firmado)}${c.sla.contraparte ? " con " + c.sla.contraparte : ""}` : "Falta formalizar el SLA (cargar fecha de firma y link)"} · arribos en ventana ${fPct(pVen)} (meta ${fPct(c.sla.metaVentana)}) · cargas sin diferencias ${pPrec == null ? "sin controles" : fPct(pPrec)} (meta ${fPct(c.sla.metaPrecision)}).`],
+    ["R6.2.3", "Acciones para resolver problemas y mejorar el SLA", acRec.length > 0, acRec.length ? `${acRec.length} acciones cargadas en los últimos 4 meses.` : "Cargá en el plan de acción las medidas sobre los arribos fuera de ventana y las diferencias de producto."]];
+  const punt = !req[0][2] ? 0 : [5, 3, 1][req.slice(1).filter(x => !x[2]).length];
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Requisitos DPO 6.2"),
+      el("span", {style: `padding:2px 10px;border-radius:10px;font-weight:800;color:#fff;background:${punt >= 5 ? T1_COL.ok : punt >= 3 ? T1_COL.tard : T1_COL.mal}`}, `Puntaje estimado: ${punt} / 5`)),
+    el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, ok, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
+      el("span", {style: `font-weight:800;color:${ok ? T1_COL.ok : T1_COL.mal};min-width:18px`}, ok ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
+  // ---- tarjetas
+  const tot = agenda.reduce((s, a) => s + a.base, 0), totCap = agenda.reduce((s, a) => s + a.cap, 0), totSobra = agenda.length ? agenda[agenda.length - 1].sobra : 0, pasan = agenda.slice(0, -1).reduce((s, a) => s + a.sobra, 0);
+  p.append(el("div", {class: "tiles"},
+    tile("Camiones esperados (7 días)", nf0.format(tot), `${agenda.filter(a => a.fuente === "programado").length} días con programación · el resto, promedio`),
+    tile("Capacidad de recepción", nf1.format(totCap), `camiones en esos días · descarga ${t1Mn(med.desc)}`),
+    tile("Franjas libres", (v => el("span", {style: `color:${v != null && v >= c.margen ? T1_COL.ok : T1_COL.mal}`}, fPct(v)))(totCap ? Math.max(0, 1 - agenda.reduce((s, a) => s + a.asig, 0) / totCap) : null), `objetivo ≥ ${fPct(c.margen)} (manual: 10% a 25%)`),
+    tile("Pasan al día siguiente", el("span", {style: `color:${pasan + totSobra ? T1_COL.mal : T1_COL.ok}`}, nf0.format(pasan + totSobra)), pasan + totSobra ? "no entran en su día: extender horario, sumar AE o pedir a planta que los mande otro día" : "todo entra en su día con el margen libre"),
+    tile("Arribos en ventana", el("span", {style: `color:${pVen != null && pVen >= c.sla.metaVentana ? T1_COL.ok : T1_COL.mal}`}, fPct(pVen)), `${txtMeses(mSel, meses)} · meta ${fPct(c.sla.metaVentana)}`),
+    tile("Cargas sin diferencias", el("span", {style: pPrec == null ? "" : `color:${pPrec >= c.sla.metaPrecision ? T1_COL.ok : T1_COL.mal}`}, pPrec == null ? "–" : fPct(pPrec)), `${nf0.format(precM.length)} viajes controlados · meta ${fPct(c.sla.metaPrecision)}`)));
+  // ---- agenda
+  const celda = f => { if (!f || f.paso) return el("td", {style: "background:#f3f4f6"}, "");
+    const bg = !f.cap ? "#f3f4f6" : f.asig ? "#dff3e8" : "#fff";
+    return el("td", {style: `text-align:center;background:${bg};font-size:12px`, title: `${t62Hm(f.ini)}–${t62Hm(f.fin)} · turno ${f.tu} · ${f.ae} AE · capacidad ${nf1.format(f.cap)} camiones · útil ${nf1.format(f.util)}`},
+      f.asig ? el("b", {}, String(f.asig)) : "", el("span", {class: "mini", style: "color:#7a8594"}, ` / ${nf1.format(f.cap)}`)); };
+  const tAg = el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {}, "Día"), el("th", {}, "Camiones"), ...horas.map(h => el("th", {style: "text-align:center"}, `${String(h).padStart(2, "0")}h`)), el("th", {}, "Libre"), el("th", {}, "Pasan al día siguiente"))),
+    el("tbody", {}, ...agenda.map(a => el("tr", {},
+      el("td", {}, el("b", {}, `${T62_DIAS[a.w].slice(0, 3)} ${fechaCorta(a.iso).slice(0, 5)}`)),
+      el("td", {title: a.fuente === "programado" ? `${nf0.format(a.pal)} pallets en ABASTECIMIENTO (despacho + ${med.transito} ${med.transito === 1 ? "día" : "días"} de tránsito) ÷ ${nf1.format(palCam)} por camión` : `Sin programación: promedio de los ${T62_DIAS[a.w].toLowerCase()} de las últimas 12 semanas`},
+        `${a.base} `, el("span", {class: "mini", style: "color:#7a8594"}, a.fuente === "programado" ? "prog." : "prom."), a.ant ? el("span", {style: `color:${T1_COL.tard};font-size:11px`, title: "No entraron el día anterior"}, ` + ${a.ant} del día anterior`) : ""),
+      ...horas.map(h => celda(a.fr.find(f => Math.floor(f.ini / 60) === h))),
+      el("td", {style: `color:${a.libre != null && a.libre >= c.margen ? T1_COL.ok : T1_COL.mal};font-weight:700`}, fPct(a.libre)),
+      el("td", {style: `color:${a.sobra ? T1_COL.mal : "#7a8594"};font-weight:700`}, a.sobra ? String(a.sobra) : "–")))));
+  const texto = () => [`Agenda de descarga T1 · Logística Total (Neuquén) · ${fechaCorta(dias[0])} al ${fechaCorta(dias[dias.length - 1])}`,
+    `Recepción: ${[1, 2, 3, 4, 5, 6].filter(w => c.hor[w]).map(w => `${T62_DIAS[w].slice(0, 3)} ${t62Hm(c.hor[w][0])}–${t62Hm(c.hor[w][1])}`).join(" · ")}`, "",
+    ...agenda.map(a => `${T62_DIAS[a.w]} ${fechaCorta(a.iso).slice(0, 5)}: ${a.fr.filter(f => f.asig).map(f => `${t62Hm(f.ini)} (${f.asig})`).join(", ") || "sin camiones"}${a.sobra ? ` · ${a.sobra} pasan al día siguiente` : ""}`),
+    "", "Los camiones que lleguen fuera de su franja se descargan cuando haya un dock libre."].join("\n");
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Agenda de franjas · próximos 7 días (R6.2.1)"), el("span", {style: "flex:1"}),
+      el("button", {class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(texto()); mostrarAviso("Agenda copiada: pegala en el mail o WhatsApp a planta / transportes.", "ok"); } catch (e) { mostrarAviso("No se pudo copiar: " + e.message, "err"); } }}, "📋 Copiar agenda")),
+    el("div", {class: "nota", style: "margin:2px 0 6px"}, `En cada franja: camiones asignados / capacidad (camiones por hora). Verde = franja con camiones asignados; blanco = libre; gris = sin recepción o ya pasó. Con menos de 1 camión por hora, un camión ocupa más de una franja. Tránsito planta → depósito: ${med.transito} ${med.transito === 1 ? "día" : "días"} (mediana de ${nf0.format(med.nTr)} viajes cruzados). Pallets por camión: ${nf1.format(palCam)}${c.palCamion > 0 ? " (cargado a mano)" : ` (promedio de ${nf0.format(med.nPal)} viajes)`}.${AB.d ? "" : " Leyendo la planilla de abastecimiento…"}`),
+    el("div", {class: "tw", style: "max-height:none;overflow-x:auto"}, tAg)));
+  // ---- capacidad vs demanda
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0"}, "¿La capacidad alcanza para la política de stock? (R6.2.1)"),
+    el("div", {class: "nota", style: "margin:2px 0 6px"}, "Camiones que llegaron por día de la semana en las últimas 12 semanas (hoja Interplantas) contra los que se pueden descargar en el horario de recepción dejando el margen libre."),
+    tablaSimple(["Día", "Promedio", "9 de cada 10 días ≤", "Máximo", "Capacidad útil", "Alcanza el promedio", "Alcanza 9 de cada 10 días (usando el margen)"], cob.map(x => [x.de.length ? el("span", {title: `Incluye los camiones que llegan el ${x.de.map(w => T62_DIAS[w].toLowerCase()).join(" y el ")}, sin recepción`}, T62_DIAS[x.w] + " ", el("span", {class: "mini", style: "color:#7a8594"}, `(+ ${x.de.map(w => T62_DIAS[w].toLowerCase()).join(", ")})`)) : T62_DIAS[x.w], nf1.format(x.prom), nf0.format(x.p90), nf0.format(x.max), nf1.format(x.util),
+      el("b", {style: `color:${x.ok ? T1_COL.ok : T1_COL.mal}`}, x.ok ? "Sí" : "No"), el("b", {style: `color:${x.okP90 ? T1_COL.ok : T1_COL.tard}`}, x.okP90 ? "Sí" : "No")]), 340)));
+  p.append(t62PanelCap(c, med));
+  // ---- SLA
+  const mesSel = selPeriodo({todos: meses, sel: mSel, enCurso: mesAct, actual: ultMes, titulo: "Mes", aplicar: ms => { ST.t62Meses = ms; },
+    ayuda: "Tildá uno o varios meses y tocá Aplicar. El SLA se mide sobre todos los camiones del período."});
+  const grp = (xs, key) => { const g = new Map(); for (const x of xs) { const k = x[key]; if (!g.has(k)) g.set(k, []); g.get(k).push(x); } return [...g].sort((a, b) => b[1].length - a[1].length); };
+  const filaV = ([k, xs]) => { const v = xs.filter(x => x.mLleg != null), e = v.filter(x => x.ventana).length, pc = v.length ? e / v.length : null;
+    const noche = v.filter(x => x.mLleg >= 1200 || x.mLleg < 360).length;
+    return [k, nf0.format(xs.length), el("b", {style: `color:${pc != null && pc >= c.sla.metaVentana ? T1_COL.ok : T1_COL.mal}`}, fPct(pc)), `${nf0.format(noche)} (${fPct(v.length ? noche / v.length : null)})`]; };
+  const precCen = grp(precM, "cen").map(([k, xs]) => { const s = xs.filter(x => !x.dif).length; return [k, nf0.format(xs.length), el("b", {style: `color:${s / xs.length >= c.sla.metaPrecision ? T1_COL.ok : T1_COL.mal}`}, fPct(s / xs.length)), nf0.format(xs.length - s)]; });
+  const ult6 = meses.slice(-6).map(m => { const xs = T1.d.filter(x => x.mes === m && x.mLleg != null), pr = prec.filter(v => v.mes === m);
+    return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(xs.length), fPct(xs.length ? xs.filter(x => x.ventana).length / xs.length : null), nf0.format(pr.length), pr.length ? fPct(pr.filter(v => !v.dif).length / pr.length) : "–"]; });
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Seguimiento del SLA (R6.2.2)"),
+      el("div", {class: "filtros", style: "position:static;border:0;padding:0;background:none;margin:0"}, mesSel)),
+    el("div", {class: "grid g2", style: "margin-top:8px"},
+      el("div", {}, el("b", {}, "Arribos en ventana por origen"), tablaSimple(["Origen", "Camiones", "En ventana", "Llegan de noche (20 a 6 h)"], grp(dm, "ori").map(filaV), 260)),
+      el("div", {}, el("b", {}, "Arribos en ventana por transporte"), tablaSimple(["Transporte", "Camiones", "En ventana", "Llegan de noche (20 a 6 h)"], grp(dm, "tr").map(filaV), 260))),
+    el("div", {class: "grid g2", style: "margin-top:8px"},
+      el("div", {}, el("b", {}, "Precisión del producto por centro de origen"), precCen.length ? tablaSimple(["Centro", "Viajes controlados", "Sin diferencias", "Con diferencias"], precCen, 260)
+        : el("div", {class: "nota"}, AB.d ? "No hay viajes con control de llegada (columna Observaciones) en el período." : "Leyendo la planilla de abastecimiento…")),
+      el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones", "En ventana", "Viajes controlados", "Sin diferencias"], ult6, 260)))));
+  p.append(t62PanelSla(c));
+  p.append(t62PlanAccion(c));
+  return p;
+}};
+
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t62", "t1"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
