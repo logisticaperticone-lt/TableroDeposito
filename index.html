@@ -5103,7 +5103,193 @@ PAGINAS.t62 = {t: "6.2 - Programación T1", sinFiltros: true, r() {
   return p;
 }};
 
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t62", "t1"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+// ============================================================================ DESCARGAR BASES
+// Bajar a Excel/CSV las bases que ya están en Firebase (las suben las bajadas automáticas). Sirve cuando Chess está caído:
+// lo último que se bajó queda disponible. Solo lee: no toca Chess ni las bajadas.
+const BZ = {meta: null, listas: null, cargando: false, error: null, est: {}, cache: {}};
+const DEP_NOM = {1: "Casa central", 2: "Ventas mostrador", 3: "Depósito 3", 4: "P.R.I", 5: "Derrame", 6: "Producto bloqueado"};
+async function bzGet(col, n) { const {fs, db} = FB; try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { console.warn(col + "/" + n, e.message); return null; } }
+async function bzTab(nombre) {           // documento del tablero comercial (tablero_docs/<nombre>/partes, gzip + base64), con cache local
+  if (BZ.cache[nombre]) return BZ.cache[nombre];
+  const ver = BZ.meta?.docs?.[nombre]; if (!ver) return null;
+  const ck = await idb.get(nombre); if (ck && ck.version === ver) return (BZ.cache[nombre] = ck.data);
+  const {fs, db} = FB, snap = await fs.getDocs(fs.collection(db, COL_DATOS, nombre, "partes"));
+  const data = await desdeB64(snap.docs.map(d => [+d.id, d.data().data]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join(""));
+  await idb.set(nombre, {version: ver, data}); return (BZ.cache[nombre] = data);
+}
+async function bzGz(n) {                 // documento del depósito partido en <n>_p0, _p1... (gzip + base64)
+  const m = await bzGet(COL_DEP, n); if (!m || !m.partes) return null;
+  const ck = await idb.get(n); if (ck && ck.version === m.generado) return ck.data;
+  const ps = await Promise.all([...Array(m.partes).keys()].map(i => bzGet(COL_DEP, `${n}_p${i}`)));
+  const data = await desdeB64(ps.map(p => p?.d || "").join("")); await idb.set(n, {version: m.generado, data}); return data;
+}
+async function bzAuto(tipo) {            // bases del planificador: auto_bases/<tipo>/partes
+  const {fs, db} = FB, snap = await fs.getDocs(fs.collection(db, "auto_bases", tipo, "partes"));
+  return desdeB64(snap.docs.map(d => [+d.id, d.data().data]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join(""));
+}
+const bzArt = cod => { const i = D.artIdx.get(+cod); return i === undefined ? null : D.A[i]; };
+const bzArtCols = cod => { const a = bzArt(cod); return a ? [a.nombre, a.marcaDs, a.calDs, a.unDs] : ["", "", "", ""]; };
+const bzDia = (mes, d) => `${mes}-${String(d).padStart(2, "0")}`;
+async function bzCargarListas() {
+  if (BZ.listas || BZ.cargando) return; BZ.cargando = true;
+  try {
+    const {fs, db} = FB;
+    BZ.meta = BZ.meta || await bzGet(COL_DATOS, "meta");
+    const ds = Object.keys(BZ.meta?.docs || {});
+    const [mDep, mm, tz] = await Promise.all([bzGet(COL_DEP, "meta"), bzGet(COL_DEP, "mm_meta"), bzGet(COL_DEP, "tz_meta")]);
+    let auto = []; try { auto = (await fs.getDocs(fs.collection(db, "auto_bases"))).docs.map(d => ({id: d.id, ...d.data()})); } catch (e) { console.warn("auto_bases", e.message); }
+    let vend = []; try { vend = (await fs.getDocs(fs.collection(db, "vendedores"))).docs.map(d => ({pv: +d.id, ...d.data()})); } catch (e) {}
+    BZ.vend = new Map(vend.map(v => [v.pv, {nombre: v.nombre || v.vendedor || "", sv: v.sv || v.supervisor || ""}]));
+    BZ.listas = {mes: ds.filter(n => n.startsWith("mes_")).map(n => n.slice(4)).sort(), dia: ds.filter(n => n.startsWith("dia_")).map(n => n.slice(4)).sort(),
+      dep: Object.keys(mDep?.meses || {}).sort(), mm: Object.keys(mm?.meses || {}).sort(), env: Object.keys(mm?.env || {}).sort(),
+      tzk: Object.keys(tz?.k || {}).sort(), tzr: Object.keys(tz?.r || {}).sort(), auto};
+  } catch (e) { BZ.error = e.message || String(e); }
+  BZ.cargando = false; refrescar();
+}
+// cada base: hojas = [[nombre, cabecera, filas], ...]
+const BZ_BASES = [
+  {k: "vcli", g: "v", t: "Ventas por cliente y artículo", d: "Mes × cliente × artículo: HL, bultos y neto ($), con vendedor, subcanal y localidad del cliente. Es la base del Tablero Comercial (la misma que la bajada de comprobantes de Chess, agrupada por mes).", lista: "mes",
+    async armar(meses, prog) {
+      const base = await bzTab("base"), cli = new Map((base?.cli || []).map(r => [r[0], r]));
+      const filas = [];
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const d = await bzTab("mes_" + m); if (!d) continue;
+        for (let j = 0; j < d.c.length; j++) { const c = cli.get(d.c[j]) || [], a = bzArt(d.a[j]), h = d.h0 ? d.h0[j] : d.h[j];
+          filas.push([m, d.c[j], c[1] || "", +c[8] || "", c[3] || "", c[2] || "", c[4] || "", c[5] || "", d.a[j], ...bzArtCols(d.a[j]), +h.toFixed(4), a?.hlBChess > 0 ? +(h / a.hlBChess).toFixed(2) : "",
+            d.n ? +(+d.n[j] || 0).toFixed(2) : "", (d.h0 ? d.p0[j] : d.p[j]) ? 1 : 0, d.h0 ? +(d.h[j] - d.h0[j]).toFixed(4) : ""]); } }
+      return [["Ventas", ["Mes", "Cód. cliente", "Razón social", "PV", "Vendedor", "Supervisor (Chess)", "Subcanal", "Localidad", "Cód. artículo", "Artículo", "Marca", "Calibre", "Unidad de negocio", "HL", "Bultos", "Neto $", "Positivó (1/0)", "HL en pedidos D+1 (mes en curso)"], filas]];
+    }},
+  {k: "vdia", g: "v", t: "Venta diaria por vendedor", d: "Día × vendedor × marca × calibre × unidad de negocio: HL y neto ($). Es la base del Avance diario (AD).", lista: "dia",
+    async armar(meses, prog) {
+      const cal = new Map(), un = new Map(); for (const a of D.A) { if (a.calDs) cal.set(a.cal, a.calDs); if (a.unDs) un.set(a.un, a.unDs); }
+      const filas = [];
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const d = await bzTab("dia_" + m); if (!d) continue;
+        for (const r of d.filas) { const v = BZ.vend.get(r[1]) || {}; filas.push([r[0], r[1], v.nombre || "", v.sv || "", r[2], d.marcas?.[r[2]] || "", cal.get(r[3]) || r[3], un.get(r[4]) || r[4], +(+r[5]).toFixed(4), r[6] != null ? +(+r[6]).toFixed(2) : ""]); } }
+      return [["Venta diaria", ["Fecha", "PV", "Vendedor", "Supervisor", "Cód. marca", "Marca", "Calibre", "Unidad de negocio", "HL", "Neto $"], filas]];
+    }},
+  {k: "maes", g: "v", t: "Maestros de clientes y artículos", d: "Clientes (razón social, vendedor, subcanal, localidad, días de visita, domicilio, teléfono) y artículos (marca, calibre, unidad de negocio, HL por bulto, bultos por pallet), como vienen de Chess.",
+    async armar(_, prog) {
+      prog("maestros"); const b = await bzTab("base"); if (!b) throw new Error("no encontré el maestro (tablero_docs/base)");
+      const cc = b.cliCampos || ["cod", "razon", "supChess", "vendedor", "subcanal", "localidad", "anulado", "diasVisita", "pv", "domicilio", "telefono"];
+      const ac = b.artCampos || ["cod", "nombre", "marca", "marcaDs", "cal", "calDs", "sabor", "un", "unDs", "hlBulto", "bxp"];
+      const fix = v => Array.isArray(v) ? v.join(" ") : v ?? "";
+      return [["Clientes", cc, (b.cli || []).map(r => cc.map((_, i) => fix(r[i])))], ["Artículos", ac, (b.art || []).map(r => ac.map((_, i) => fix(r[i])))]];
+    }},
+  {k: "auto", g: "v", t: "Bases del planificador", d: "Las que usa el planificador: acumulado del mes, VESPER (pedidos del próximo día hábil) y AD/ADV, tal como quedaron en la última bajada.", auto: true,
+    async armar(_, prog, tipo) {
+      prog(tipo); const j = await bzAuto(tipo), base = await bzTab("base"), cli = new Map((base?.cli || []).map(r => [r[0], r[1]]));
+      const cal = new Map(), un = new Map(); for (const a of D.A) { if (a.calDs) cal.set(a.cal, a.calDs); if (a.unDs) un.set(a.un, a.unDs); }
+      const extra = {cli: ["Razón social", v => cli.get(v) || ""], pv: ["Vendedor", v => BZ.vend.get(v)?.nombre || ""], art: ["Artículo", v => bzArt(v)?.nombre || ""],
+        mc: ["Marca", v => j.marcas?.[v] || ""], cal: ["Calibre", v => cal.get(v) || ""], un: ["Unidad de negocio", v => un.get(v) || ""]};
+      const cab = [], fns = []; j.campos.forEach((c, i) => { cab.push(c); fns.push(r => r[i]); if (extra[c]) { cab.push(extra[c][0]); fns.push(r => extra[c][1](r[i])); } });
+      return [[tipo, cab, j.filas.map(r => fns.map(f => f(r)))]];
+    }},
+  {k: "stock", g: "d", t: "Stock de hoy (API de Chess)", d: "Stock físico por depósito y artículo de la última bajada (cada media hora en horario de trabajo), con HL y peso.",
+    async armar(_, prog) {
+      prog("stock"); const s = await bzGet(COL_DEP, "stock_api"); if (!s) throw new Error("todavía no hay stock subido");
+      const filas = [];
+      for (const [k, v] of Object.entries(s)) { if (!/^a_\d+$/.test(k)) continue; const dep = +k.slice(2);
+        for (const [cod, bu] of Object.entries(v)) { const a = bzArt(cod); filas.push([dep, DEP_NOM[dep] || "", +cod, ...bzArtCols(cod), +(+bu).toFixed(2), a?.hlBChess > 0 ? +(bu * a.hlBChess).toFixed(3) : "", s.peso?.[cod] ? +(bu * s.peso[cod]).toFixed(1) : ""]); } }
+      return [[`Stock ${String(s.generado || "").slice(0, 16).replace("T", " ")}`.replace(/:/g, "."), ["Depósito", "Nombre depósito", "Cód. artículo", "Artículo", "Marca", "Calibre", "Unidad de negocio", "Bultos", "HL", "Kg"], filas]];
+    }},
+  {k: "pend", g: "d", t: "Pedidos pendientes", d: "Bultos pendientes de entregar por artículo y por día, de la última bajada de pedidos.",
+    async armar(_, prog) {
+      prog("pendientes"); const p = await bzGet(COL_DEP, "pend"); if (!p) throw new Error("todavía no hay pendientes subidos");
+      return [["Por artículo", ["Cód. artículo", "Artículo", "Marca", "Calibre", "Unidad de negocio", "Bultos pendientes"], Object.entries(p.a || {}).map(([c, b]) => [+c, ...bzArtCols(c), +(+b).toFixed(2)])],
+        ["Por día", ["Fecha", "Bultos"], Object.entries(p.dias || {}).sort().map(([f, b]) => [f, +(+b).toFixed(2)])],
+        ["Info", ["Dato", "Valor"], [["Generado", p.generado || ""], ["Desde", p.desde || ""], ["Hasta", p.hasta || ""], ["Pedidos", p.pedidos ?? ""]]]];
+    }},
+  {k: "dev", g: "d", t: "Facturado, devoluciones y entregas", d: "Mes × artículo, por fecha de entrega: HL y bultos facturados, devueltos (rechazos y devoluciones) y cantidad de entregas.", lista: "dep",
+    async armar(meses, prog) {
+      const filas = [];
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const d = await bzGet(COL_DEP, "m_" + m); if (!d) continue;
+        (d.a || []).forEach((c, j) => filas.push([m, c, ...bzArtCols(c), +d.hf[j] || 0, +d.bf[j] || 0, +d.ne[j] || 0, +d.hd[j] || 0, +d.bd[j] || 0, +d.nd[j] || 0])); }
+      return [["Devoluciones y entregas", ["Mes", "Cód. artículo", "Artículo", "Marca", "Calibre", "Unidad de negocio", "HL facturados", "Bultos facturados", "Entregas", "HL devueltos", "Bultos devueltos", "Entregas con devolución"], filas]];
+    }},
+  {k: "mm", g: "d", t: "Kardex: movimientos que no son venta ni compra", d: "Envíos y recepciones entre depósitos, consumo interno, sobrantes y faltantes de inventario, ingresos al PRI, derrame y bloqueado (lo que usa la pestaña 3.4).", lista: "mm",
+    async armar(meses, prog) {
+      const filas = [];
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const d = await bzGet(COL_DEP, "mm_" + m); if (!d) continue;
+        const nom = JSON.parse(d.nom || "{}");
+        for (const r of JSON.parse(d.mov || "[]")) filas.push([bzDia(m, r[0]), r[1], DEP_NOM[r[1]] || "", r[2], r[3], r[4], bzArt(r[4])?.nombre || nom[r[4]] || "", r[5], r[6]]); }
+      return [["Movimientos", ["Fecha", "Depósito", "Nombre depósito", "Tipo", "Número", "Cód. artículo", "Artículo", "Bultos", "Unidades"], filas]];
+    }},
+  {k: "env", g: "d", t: "Kardex de envases (Casa central)", d: "Movimientos de envases de Casa central y el saldo al cierre del último mes elegido.", lista: "env",
+    async armar(meses, prog) {
+      const filas = []; let fin = {}, mf = "";
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const d = await bzGet(COL_DEP, "env_" + m); if (!d) continue;
+        for (const r of JSON.parse(d.mov || "[]")) filas.push([bzDia(m, r[0]), r[1], r[2], r[3], bzArt(r[3])?.nombre || "", r[4], r[5]]);
+        fin = JSON.parse(d.fin || "{}"); mf = d.corte || m; }
+      return [["Movimientos", ["Fecha", "Tipo", "Número", "Cód. artículo", "Artículo", "Bultos", "Unidades"], filas],
+        ["Saldo final", ["Al", "Cód. artículo", "Artículo", "Bultos", "Unidades"], Object.entries(fin).map(([c, v]) => [mf, +c, bzArt(c)?.nombre || "", v[0], v[1]])]];
+    }},
+  {k: "tzk", g: "d", t: "Kardex por lote (Casa central)", d: "Todos los movimientos de Casa central con su lote (fecha de vencimiento): remitos de ingreso, cargas, ajustes, etc. Es la base de la trazabilidad 3.2.", lista: "tzk",
+    async armar(meses, prog) {
+      const filas = [];
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const k = await bzGz("tz_k_" + m); if (!k) continue;
+        const vto = v => v ? `${String(v).slice(0, 4)}-${String(v).slice(4, 6)}-${String(v).slice(6, 8)}` : "";
+        for (const r of k.mov) filas.push([bzDia(m, r[0]), r[1], bzArt(r[1])?.nombre || k.art?.[r[1]] || "", vto(r[2]), k.tipos?.[r[3]] ?? r[3], r[7] || "", r[4], r[5], r[6]]); }
+      return [["Kardex por lote", ["Fecha", "Cód. artículo", "Artículo", "Vencimiento (lote)", "Tipo", "Serie / punto de venta", "Número", "Bultos", "Unidades"], filas]];
+    }},
+  {k: "tzr", g: "d", t: "Repartos detallados", d: "Cada línea entregada: planilla (número de carga), cliente, comprobante, artículo, bultos y estado de la entrega.", lista: "tzr",
+    async armar(meses, prog) {
+      const filas = [], txt = v => Array.isArray(v) ? v.join(" - ") : v ?? "";
+      for (const [i, m] of meses.entries()) { prog(`${mesTxtLargo(m)} (${i + 1}/${meses.length})`); const r = await bzGz("tz_r_" + m); if (!r) continue;
+        for (const l of r.l) filas.push([m, l[0], txt(r.pla?.[l[0]]), txt(r.cli?.[l[1]]), txt(r.cb?.[l[2]]), l[3], bzArt(l[3])?.nombre || "", l[4], txt(r.est?.[l[5]]), l[6] ?? "", l[7] ?? "", l[8] || ""]); }
+      return [["Repartos", ["Mes", "Planilla (carga)", "Datos de la planilla", "Cliente", "Comprobante", "Cód. artículo", "Artículo", "Bultos", "Estado", "Pedido", "Fecha", "Motivo"], filas]];
+    }},
+];
+async function bzBajar(b, fmt, meses, extra) {
+  const est = BZ.est[b.k] = {msg: "Preparando…", ok: false}; refrescar();
+  const prog = t => { est.msg = "Leyendo " + t + "…"; refrescar(); };
+  try {
+    const hojas = await b.armar(meses, prog, extra), total = hojas.reduce((a, h) => a + h[2].length, 0);
+    if (!total) throw new Error("no hay datos para ese período");
+    const nom = `${b.t}${meses?.length ? " " + (meses.length === 1 ? meses[0] : meses[0] + " a " + meses[meses.length - 1]) : ""}${extra ? " " + extra : ""}`;
+    if (fmt === "xlsx" && hojas.every(h => h[2].length < 1048000)) { est.msg = `Armando el Excel (${nf0.format(total)} filas)…`; refrescar(); await new Promise(r => setTimeout(r, 30)); await bajarExcel(nom, hojas.map(([n, c, f]) => [n, [c, ...f]])); }
+    else hojas.forEach(([n, c, f]) => csvDescarga(`${nom}${hojas.length > 1 ? " - " + n : ""}.csv`.replace(/[\\/:*?"<>|]/g, "-"), c, f));
+    est.msg = `Listo: ${nf0.format(total)} filas${fmt === "xlsx" && hojas.some(h => h[2].length >= 1048000) ? " (en CSV: pasaba el máximo de filas de Excel)" : ""}.`; est.ok = true;
+  } catch (e) { est.msg = "No se pudo: " + (e.message || e); est.err = true; }
+  refrescar();
+}
+PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "📥 Descargar bases"),
+    el("div", {class: "nota", style: "margin:0"}, "Bajan a Excel (o CSV) lo que las bajadas automáticas ya dejaron en el tablero. Si Chess está caído, tenés lo último que se bajó. Nada de esto toca Chess. Con muchos meses el Excel puede tardar unos segundos; si pasa el millón de filas sale en CSV.")));
+  if (!BZ.listas) { bzCargarListas(); p.append(el("div", {class: "card"}, BZ.error ? "Error: " + BZ.error : "Buscando qué bases hay…")); return p; }
+  const L = BZ.listas, act = new Date().toLocaleDateString("sv-SE").slice(0, 7);
+  const tarjeta = b => {
+    const est = BZ.est[b.k] || {}, todos = b.lista ? L[b.lista] : null;
+    let meses = null, ctrl = null, extra = null;
+    if (todos) {
+      if (!todos.length) return el("div", {class: "card"}, el("b", {}, b.t), el("div", {class: "nota"}, "Todavía no hay meses subidos."));
+      const ult = todos.includes(act) ? act : todos[todos.length - 1];
+      meses = (ST["bz_" + b.k] || []).filter(m => todos.includes(m)); if (!meses.length) meses = [ult];
+      ctrl = el("div", {class: "filtros", style: "position:static;border:0;padding:0;background:none;margin:0"},
+        selPeriodo({todos, sel: meses, enCurso: act, actual: ult, titulo: "Meses", aplicar: ms => { ST["bz_" + b.k] = ms; }}));
+    }
+    if (b.auto) {
+      if (!L.auto.length) return el("div", {class: "card"}, el("b", {}, b.t), el("div", {class: "nota"}, "No encontré bases del planificador."));
+      extra = L.auto.some(a => a.id === ST.bzAuto) ? ST.bzAuto : L.auto[0].id;
+      const s = el("select", {class: "inp", onchange: e => { ST.bzAuto = e.target.value; refrescar(); }}, ...L.auto.map(a => el("option", {value: a.id}, `${a.id}${a.desde ? ` (${a.desde} a ${a.hasta})` : a.avanceAl ? ` (al ${a.avanceAl})` : ""}${a.version ? " · bajada " + String(a.version).slice(0, 16).replace("T", " ") : ""}`)));
+      s.value = extra; ctrl = s;
+    }
+    const ocup = est.msg && !est.ok && !est.err;
+    return el("div", {class: "card"},
+      el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("b", {style: "font-size:15px"}, b.t), el("span", {style: "flex:1"}), ctrl,
+        el("button", {class: "btn prim", disabled: ocup, onclick: () => bzBajar(b, "xlsx", meses, extra)}, "Excel"),
+        el("button", {class: "btn", disabled: ocup, onclick: () => bzBajar(b, "csv", meses, extra)}, "CSV")),
+      el("div", {class: "nota", style: "margin:4px 0 0"}, b.d),
+      est.msg ? el("div", {style: `margin-top:4px;font-weight:700;color:${est.err ? "#c0392b" : est.ok ? "#2f8f4e" : "#555"}`}, est.msg) : null);
+  };
+  const corte = BZ.meta?.corte ? ` · datos de ventas al ${fechaCorta(String(BZ.meta.corte).slice(0, 10))}` : "";
+  p.append(el("h3", {style: "margin:14px 0 6px"}, "Ventas (Tablero Comercial)" + corte), ...BZ_BASES.filter(b => b.g === "v").map(tarjeta));
+  p.append(el("h3", {style: "margin:14px 0 6px"}, "Depósito"), ...BZ_BASES.filter(b => b.g === "d").map(tarjeta));
+  p.append(el("div", {class: "card"}, el("b", {}, "Planillas de Google"), el("div", {class: "nota", style: "margin:2px 0 6px"}, "Interplantas y Abastecimiento no dependen de Chess: se abren directo y desde ahí se bajan (Archivo → Descargar)."),
+    el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${T1_ID}/edit`, target: "_blank"}, "SIC Interplantas"), " ",
+    el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`, target: "_blank"}, "Abastecimiento 2026")));
+  return p;
+}};
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
