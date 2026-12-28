@@ -4838,9 +4838,11 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
     tile("Espera para descargar", t1Hs(r.esp), "llegada → comienzo de descarga"),
     tile("Descarga", el("span", {style: col(okM.desc)}, t1Mn(r.desc)), `meta ≤ ${M.desc} min${dif(r.desc, rPrev?.desc, true, t1Mn)}`),
     tile("Descargados en el día", el("span", {style: col(okM.enDia)}, fPct(r.enDia)), `de los que llegan en ventana · meta ≥ ${fPct(M.enDia)}`),
-    tile("Arribos en ventana", el("span", {style: col(okM.ventana)}, fPct(r.ventana)), `L a V ≤ 15:30 · sáb ≤ 11:30 · meta ≥ ${fPct(M.ventana)}`),
+    tile("Arribos en ventana", el("span", {style: col(okM.ventana)}, fPct(r.ventana)), `L a V ${T1_CORTE.lvDesde ? t62Hm(T1_CORTE.lvDesde) + " a " : "≤ "}${t62Hm(T1_CORTE.lv)} · sáb ${T1_CORTE.sabDesde ? t62Hm(T1_CORTE.sabDesde) + " a " : "≤ "}${t62Hm(T1_CORTE.sab)} · meta ≥ ${fPct(M.ventana)}`),
     tile("WPS (carga por viaje)", el("span", {style: wpsPal == null ? "" : col(okM.wps)}, wpsPal == null ? "–" : `${nf1.format(wpsPal)} pal`), wpsPal == null ? (AB.d ? "sin viajes cruzados con abastecimiento" : "leyendo abastecimiento…") : `${tnProm != null ? nf1.format(tnProm) + " t · " : ""}${nf0.format(hlProm)} HL · ${wpsM.length} viajes · meta ≥ ${M.wps} pal`)));
   // ---- evolución
+  // ---- calidad del dato (segunda en importancia)
+  p.append(t1CalidadCard(dm, d, perTxt));
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0"}, "Evolución del ATCT por etapa (R6.3.1 y R6.3.4)"),
     el("div", {class: "nota", style: "margin:2px 0 0"}, "Promedio por camión de cada etapa; arriba de cada barra, la permanencia total. La línea punteada es la meta."), t1Evol(d, meses.slice(-12), M)));
   // ---- tabla de tendencia
@@ -4908,7 +4910,6 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
   if (intu.length) p.append(el("div", {class: "card", style: "border-left:4px solid #e0a000"}, el("h3", {style: "margin:0 0 4px"}, `⚠ Horarios intuidos (${intu.length})`),
     el("div", {class: "nota", style: "margin:0 0 6px"}, "La planilla no tiene uno de los horarios de descarga. Como los camiones del mismo día se descargan uno detrás del otro, el fin de descarga que falta se toma del comienzo del camión siguiente (o el comienzo, del fin del anterior). Se usan en los promedios, pero no cuentan como medidos para el R6.3.1: hay que confirmarlos y completarlos en la planilla."),
     tablaSimple(["Fecha", "Patente", "Llegada", "Comienzo", "Fin", "Salida", "Tomado de", "Fila"], intu.map(x => [fechaCorta(x.f), el("b", {}, x.pat), hh(x.lleg), hhI(x, "ini"), hhI(x, "fin"), hh(x.sal), x.infRef, String(x.i)]), 260)));
-  p.append(t1CalidadCard(dm, d, perTxt));
   // ---- registro incompleto (R6.3.1: todos los camiones)
   const inc = dm.filter(x => !x.completo || x.inf?.length);
   if (inc.length) p.append(el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Registro incompleto (${inc.length} camiones sin los cuatro horarios medidos, incluye los intuidos)`),
@@ -5179,6 +5180,8 @@ PAGINAS.t62 = {t: "6.2 - Programación T1", sinFiltros: true, r() {
     tile("Pasan al día siguiente", el("span", {style: `color:${pasan + totSobra ? T1_COL.mal : T1_COL.ok}`}, nf0.format(pasan + totSobra)), pasan + totSobra ? "no entran en su día: extender horario, sumar AE o pedir a planta que los mande otro día" : "todo entra en su día con el margen libre"),
     tile("Arribos en ventana", el("span", {style: `color:${pVen != null && pVen >= c.sla.metaVentana ? T1_COL.ok : T1_COL.mal}`}, fPct(pVen)), `${txtMeses(mSel, meses)} · meta ${fPct(c.sla.metaVentana)}`),
     tile("Cargas sin diferencias", el("span", {style: pPrec == null ? "" : `color:${pPrec >= c.sla.metaPrecision ? T1_COL.ok : T1_COL.mal}`}, pPrec == null ? "–" : fPct(pPrec)), `${nf0.format(precM.length)} viajes controlados · meta ${fPct(c.sla.metaPrecision)}`)));
+  // ---- calidad del dato (segunda en importancia)
+  p.append(t1CalidadCard(dm, T1.d, txtMeses(mSel, meses)));
   // ---- agenda
   const celda = f => { if (!f || f.paso) return el("td", {style: "background:#f3f4f6"}, "");
     const bg = !f.cap ? "#f3f4f6" : f.prio ? "#fde2d6" : f.asig ? "#dff3e8" : "#fff";
@@ -5240,7 +5243,6 @@ PAGINAS.t62 = {t: "6.2 - Programación T1", sinFiltros: true, r() {
       el("div", {}, el("b", {}, "Precisión del producto por centro de origen"), precCen.length ? tablaSimple(["Centro", "Viajes controlados", "Sin diferencias", "Con diferencias"], precCen, 260)
         : el("div", {class: "nota"}, AB.d ? "No hay viajes con control de llegada (columna Observaciones) en el período." : "Leyendo la planilla de abastecimiento…")),
       el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones", "En ventana", "Viajes controlados", "Sin diferencias"], ult6, 260)))));
-  p.append(t1CalidadCard(dm, T1.d, txtMeses(mSel, meses)));
   p.append(t62PanelSla(c));
   p.append(t62PlanAccion(c));
   return p;
