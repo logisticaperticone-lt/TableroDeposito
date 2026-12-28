@@ -445,7 +445,11 @@ function armarModelo(docs, extra) {
   for (const [k, d] of Object.entries(docs)) {
     if (!k.startsWith("mes_") || !d || !d.c) continue;
     const hl = new Map(), nc = new Map();
-    for (let i = 0; i < d.c.length; i++) { const a = addArt(d.a[i]); hl.set(a, (hl.get(a) || 0) + d.h[i]); if (d.p[i]) nc.set(a, (nc.get(a) || 0) + 1); }
+    for (let i = 0; i < d.c.length; i++) {
+      const a = addArt(d.a[i]);
+      if (String(D.A[a].marcaDs || "").trim().toUpperCase() === "NO APLICABLE") continue;   // envases, barriles, pallets, CO2: no suman volumen
+      hl.set(a, (hl.get(a) || 0) + d.h[i]); if (d.p[i]) nc.set(a, (nc.get(a) || 0) + 1);
+    }
     D.V[d.mes || k.slice(4)] = {hl, nc};
   }
   // bajada propia del depósito (si ya existe): por fecha de entrega, facturado, devuelto y entregas
