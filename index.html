@@ -5248,6 +5248,164 @@ PAGINAS.t62 = {t: "6.2 - Programación T1", sinFiltros: true, r() {
   return p;
 }};
 
+// ============================================================================ 6.1 PROCESO DE RECEPCIÓN T1 (subpestaña de Gestión de Abastecimiento)
+// Mayormente documental: SOP de recepción (R6.1.1), recepción a ciegas (R6.1.2), MKTP y desconsolidación de pallets mixtos
+// (R6.1.3/4), formación y OWD de los operarios (R6.1.5). Evidencia con datos: control de llegada cargado en ABASTECIMIENTO
+// (columna Observaciones) para cada camión recibido de la hoja Interplantas, y las diferencias que encontró el conteo.
+// Registros (SOP, verificaciones a ciegas, operarios, OWD, plan de acción): deposito_config/t61_cfg (los editan los admins).
+const T61 = {cfg: null, listo: false};
+const T61_BASE = {sop: {link: "", version: "", fecha: "", frescura: false, puertas: false}, mktp: {aplica: true, link: "", fecha: ""},
+  operarios: [], owd: [], ver: [], acciones: [], metaControl: 0.95, metaOwd: 0.8};
+const t61Cfg = () => { const c = T61.cfg || {}; return {...T61_BASE, ...c, sop: {...T61_BASE.sop, ...(c.sop || {})}, mktp: {...T61_BASE.mktp, ...(c.mktp || {})}}; };
+async function cargarT61Cfg() {
+  if (T61.listo || LOCAL()) { T61.listo = true; return; }
+  try { T61.cfg = (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, "t61_cfg"))).data() || null; } catch (e) { T61.cfg = null; }
+  T61.listo = true; refrescar();
+}
+async function t61Guardar(datos, aviso) {
+  if (!D.esAdmin) return;
+  const c = {...t61Cfg(), ...datos};
+  if (await guardarCfg("t61_cfg", c, aviso || "Guardado: ya lo ven todos.")) { T61.cfg = c; refrescar(); }
+}
+const t61Dias = iso => iso ? (Date.now() - new Date(iso + "T12:00:00")) / 864e5 : Infinity;
+const t61Dif = obs => /MENOS|MAS DE|MÁS DE|FALT|SOBR|ROT|DIFER|MAL ESTADO|VENC/.test(norm(obs));
+// control de recepción de cada camión recibido: sus renglones de ABASTECIMIENTO (cruce TR = DT) con Observaciones cargadas
+function t61Control(xs) {
+  if (AB.d) t1Wps(xs);
+  return xs.map(x => { const fs = x.wps?.filas || [], ctrl = fs.filter(r => r.obs), dif = ctrl.filter(r => t61Dif(r.obs));
+    return {x, cruzado: !!fs.length, ctrl: fs.length > 0 && ctrl.length === fs.length, parcial: ctrl.length > 0 && ctrl.length < fs.length, dif: dif.length > 0, obs: [...new Set(ctrl.map(r => r.obs))], difRen: dif}; });
+}
+// tabla editable genérica: lista de objetos con campos [clave, título, tipo, ancho]
+function t61Lista(lista, campos, guardar, vacio, nuevoDef = {}) {
+  const ed = D.esAdmin, ins = {};
+  const inp = ([k, , tipo, w]) => tipo === "sino" ? el("select", {class: "inp", style: "min-width:0"}, el("option", {value: "si"}, "Sí"), el("option", {value: "no"}, "No"))
+    : tipo === "sel" ? el("select", {class: "inp", style: "min-width:0"}, ...w.map(o => el("option", {}, o)))
+    : el("input", {class: "inp", type: tipo === "fecha" ? "date" : "text", style: `width:${w || 130}px;min-width:0`, value: tipo === "fecha" ? t62Iso(new Date()) : (nuevoDef[k] ?? "")});
+  for (const cp of campos) ins[cp[0]] = inp(cp);
+  const ver = (cp, v) => cp[2] === "sino" ? el("b", {style: `color:${v ? T1_COL.ok : T1_COL.mal}`}, v ? "Sí" : "No") : cp[2] === "fecha" ? (v ? fechaCorta(v) : "") : String(v ?? "");
+  return el("div", {},
+    lista.length ? tablaSimple([...campos.map(c => c[1]), ""], lista.map((o, i) => [...campos.map(c => ver(c, o[c[0]])),
+      ed ? el("button", {class: "btn", style: "margin:0;padding:2px 8px", title: "Borrar", onclick: () => { if (confirm("¿Borrar este renglón?")) guardar(lista.filter((_, j) => j !== i)); }}, "✕") : ""]), 300)
+      : el("div", {class: "nota"}, vacio),
+    ed ? el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"}, ...campos.map(c => el("label", {style: "font-size:12px"}, c[1] + " ", ins[c[0]])),
+      el("button", {class: "btn prim", style: "margin:0", onclick: () => {
+        const o = {}; for (const [k, , tipo] of campos) { const v = ins[k].value; o[k] = tipo === "sino" ? v === "si" : tipo === "num" ? parseNum(v) : String(v).trim(); }
+        if (campos.some(([k, , tipo]) => tipo !== "sino" && tipo !== "num" && tipo !== "opc" && !o[k])) return mostrarAviso("Completá todos los campos.", "warn");
+        guardar([...lista, o]); }}, "Agregar")) : null);
+}
+const T61_AYUDA = [["Qué pide el 6.1", "R6.1.1 (llave): SOP de recepción T1 definido y actualizado. R6.1.2 (llave): la recepción se hace a ciegas (el operario cuenta sin saber qué tiene que llegar) según el estándar. R6.1.3 y R6.1.4: proceso de recepción de MKTP y desconsolidación de pallets mixtos definido y ejecutado (N/A si no hay esa actividad). R6.1.5: todos los operarios de recepción formados, con OWD. Puntaje: 5 = todo; 3 = R6.1.1 y R6.1.2 y falta uno; 1 = faltan dos; 0 = sin R6.1.1 o R6.1.2."],
+  ["Recepción a ciegas", "El verificador cuenta lo que baja del camión sin mirar el remito ni el pedido, y recién después se compara contra el DT. Así el conteo no se “acomoda” a lo esperado. Las diferencias que aparecen (menos o más de lo solicitado, roturas, mal estado) son la prueba de que se cuenta de verdad."],
+  ["De dónde salen los datos", "Camiones recibidos: hoja Interplantas. Control de recepción: los renglones de ABASTECIMIENTO de ese camión (TR = DT) con la columna Observaciones cargada (En depósito, Menos de lo solicitado, etc.). Las verificaciones a ciegas, el SOP, los operarios y las OWD se cargan acá abajo."],
+  ["OWD", "Observación en el puesto de trabajo: un supervisor mira al operario hacer la recepción completa con el SOP en la mano y registra el % de pasos que cumple. Se pide para todos los operarios de recepción; acá se considera vigente si tiene menos de 6 meses."]];
+PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...T61_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  if (!T1.d && !T1.error && !T1.cargando) cargarT1();
+  if (!AB.d && !AB.error && !AB.cargando) cargarAbas();
+  if (!T1.cfgListo) cargarT1Cfg();
+  if (!T62.listo) cargarT62Cfg();
+  if (!T61.listo) cargarT61Cfg();
+  if (T1.error) { p.append(el("div", {class: "card"}, T1.error, " ", el("button", {class: "btn", onclick: () => cargarT1(true)}, "Reintentar"))); return p; }
+  if (!T1.d || !T61.listo) { p.append(el("div", {class: "card"}, "Leyendo la planilla SIC Interplantas…")); return p; }
+  const c = t61Cfg(), ed = D.esAdmin;
+  const meses = [...new Set(T1.d.map(x => x.mes))].sort(), mesAct = new Date().toLocaleDateString("sv-SE").slice(0, 7), ultMes = meses.includes(mesAct) ? mesAct : meses[meses.length - 1];
+  const selM = (ST.t61Meses || []).filter(m => meses.includes(m)), mSel = selM.length ? selM : [ultMes], perTxt = txtMeses(mSel, meses);
+  const hoy = new Date(), ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
+  const dm = T1.d.filter(x => mSel.includes(x.mes)), rec = dm.filter(x => x.dia < new Date(ayer.toDateString()));   // los de ayer y hoy pueden no tener el control cargado todavía
+  const ctl = AB.d ? t61Control(rec) : [], cruz = ctl.filter(k => k.cruzado), conCtl = cruz.filter(k => k.ctrl), conDif = cruz.filter(k => k.dif);
+  const pCtl = cruz.length ? conCtl.length / cruz.length : null, mktp = dm.filter(x => x.prod === "MKTP / otros" || x.prod === "POP / heladeras");
+  // ---- requisitos
+  const ver30 = (c.ver || []).filter(v => t61Dias(v.fecha) <= 31), verT1 = ver30.filter(v => v.tipo !== "MKTP / pallet mixto"), verMk = ver30.filter(v => v.tipo === "MKTP / pallet mixto");
+  const ciegas = verT1.filter(v => v.ciega).length, pCiega = verT1.length ? ciegas / verT1.length : null;
+  const sopOk = !!c.sop.link && t61Dias(c.sop.fecha) <= 366, mkSopOk = !c.mktp.aplica || (!!c.mktp.link && t61Dias(c.mktp.fecha) <= 366);
+  const ops = c.operarios || [], owdDe = n => (c.owd || []).filter(o => norm(o.operario) === norm(n) && t61Dias(o.fecha) <= 183).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+  const opOk = ops.filter(o => o.capacitado && owdDe(o.nombre) && owdDe(o.nombre).cumple >= c.metaOwd * 100);
+  const req = [
+    ["R6.1.1", "SOP de recepción T1 definido y actualizado (todos los modales)", sopOk,
+      sopOk ? `SOP ${c.sop.version || ""} actualizado el ${fechaCorta(c.sop.fecha)}.${c.sop.frescura && c.sop.puertas ? "" : " Revisar que se relacione con la Política de Frescura y Rotación y con el Control en Puertas (lo pide la guía)."}` : c.sop.link ? "El SOP tiene más de un año: revisarlo y cargar la fecha de actualización." : "Cargá el link y la fecha del SOP de recepción T1 (abajo)."],
+    ["R6.1.2", "Recepción a ciegas ejecutada según el estándar", verT1.length >= 4 && pCiega >= 0.9 && (pCtl == null || pCtl >= c.metaControl),
+      `${verT1.length} verificaciones de recepción a ciegas en el último mes (mínimo 4, una por semana) · ${fPct(pCiega)} a ciegas (meta ≥ 90%) · ${fPct(pCtl)} de los camiones recibidos con el control cargado en ABASTECIMIENTO (meta ≥ ${fPct(c.metaControl)}).`],
+    ["R6.1.3", "Proceso de recepción de MKTP y desconsolidación de pallets mixtos definido", mkSopOk,
+      !c.mktp.aplica ? "N/A: marcado como que no hay recepción de MKTP ni desconsolidación de pallets mixtos." : mkSopOk ? `Procedimiento actualizado el ${fechaCorta(c.mktp.fecha)}.` : "Cargá el link y la fecha del procedimiento de MKTP / pallets mixtos (puede ser una sección del SOP de recepción)."],
+    ["R6.1.4", "Recepción de MKTP y pallets mixtos ejecutada según el estándar", !c.mktp.aplica || verMk.length >= 1,
+      !c.mktp.aplica ? "N/A." : `${verMk.length} verificaciones de MKTP / pallet mixto en el último mes (mínimo 1) · ${mktp.length} camiones de MKTP, POP u otros en el período (hoja Interplantas).`],
+    ["R6.1.5", "Operarios de recepción formados y con OWD", ops.length > 0 && opOk.length === ops.length,
+      ops.length ? `${opOk.length} de ${ops.length} operarios con formación y OWD vigente (menos de 6 meses, ≥ ${fPct(c.metaOwd)} de cumplimiento).` : "Cargá los operarios que participan de la recepción (abajo)."]];
+  const llaves = req[0][2] && req[1][2], faltan = req.slice(2).filter(x => !x[2]).length, punt = !llaves ? 0 : [5, 3, 1, 0][faltan];
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Requisitos DPO 6.1"),
+      el("span", {style: `padding:2px 10px;border-radius:10px;font-weight:800;color:#fff;background:${punt >= 5 ? T1_COL.ok : punt >= 3 ? T1_COL.tard : T1_COL.mal}`}, `Puntaje estimado: ${punt} / 5`),
+      el("span", {class: "nota", style: "margin:0"}, "Autoevaluación DPO 2027: 0 / 5")),
+    el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, ok, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
+      el("span", {style: `font-weight:800;color:${ok ? T1_COL.ok : T1_COL.mal};min-width:18px`}, ok ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
+  // ---- período + calidad del dato (segunda en importancia)
+  const mesSel = selPeriodo({todos: meses, sel: mSel, enCurso: mesAct, actual: ultMes, titulo: "Mes", aplicar: ms => { ST.t61Meses = ms; }, ayuda: "Tildá uno o varios meses y tocá Aplicar."});
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("div", {class: "filtros", style: "position:static;border:0;padding:0;background:none;margin:0"}, mesSel),
+    el("span", {class: "nota", style: "margin:0"}, "Período para la calidad del dato y el control de recepción. Los registros (verificaciones, OWD) se miran siempre sobre el último mes / 6 meses.")));
+  p.append(t1CalidadCard(dm, T1.d, perTxt));
+  // ---- control de recepción (evidencia de recepción a ciegas)
+  const porMes = meses.slice(-6).map(m => { const k = AB.d ? t61Control(T1.d.filter(x => x.mes === m && x.dia < new Date(ayer.toDateString()))).filter(z => z.cruzado) : [];
+    return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(k.length), (v => el("b", {style: v == null ? "" : `color:${v >= c.metaControl ? T1_COL.ok : T1_COL.mal}`}, fPct(v)))(k.length ? k.filter(z => z.ctrl).length / k.length : null), fPct(k.length ? k.filter(z => z.dif).length / k.length : null)]; });
+  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) tipos.set(r.obs, (tipos.get(r.obs) || 0) + 1);
+  const sinCtl = cruz.filter(k => !k.ctrl).sort((a, b) => a.x.dia - b.x.dia);
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Control de recepción (R6.1.2)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, `${perTxt} (sin ayer ni hoy). Camiones recibidos según la hoja Interplantas cruzados con ABASTECIMIENTO (TR = DT): si todos sus renglones tienen la columna Observaciones cargada, el control de recepción está hecho. Las diferencias encontradas son la evidencia de que se cuenta a ciegas: un conteo que nunca encuentra diferencias es sospechoso.`),
+    !AB.d ? el("div", {class: "nota"}, "Leyendo la planilla de abastecimiento…") : el("div", {},
+      el("div", {class: "tiles"},
+        tile("Camiones recibidos", nf0.format(rec.length), `${nf0.format(cruz.length)} cruzados con ABASTECIMIENTO`),
+        tile("Con control de recepción", el("span", {style: pCtl == null ? "" : `color:${pCtl >= c.metaControl ? T1_COL.ok : T1_COL.mal}`}, fPct(pCtl)), `${nf0.format(conCtl.length)} camiones · meta ≥ ${fPct(c.metaControl)}`),
+        tile("Con diferencias en el conteo", fPct(cruz.length ? conDif.length / cruz.length : null), `${nf0.format(conDif.length)} camiones (menos/más de lo solicitado, roturas…)`),
+        tile("MKTP / POP / otros", nf0.format(mktp.length), "camiones en el período (hoja Interplantas)")),
+      el("div", {class: "grid g2", style: "margin-top:8px"},
+        el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones cruzados", "Con control", "Con diferencias"], porMes, 240)),
+        el("div", {}, el("b", {}, "Diferencias encontradas (renglones)"), tipos.size ? tablaSimple(["Observación", "Renglones"], [...tipos].sort((a, b) => b[1] - a[1]).map(([o, n]) => [o, nf0.format(n)]), 240) : el("div", {class: "nota"}, "Sin diferencias en el período."))),
+      el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Camiones recibidos sin el control cargado (${sinCtl.length})`),
+        sinCtl.length ? tablaSimple(["Fecha", "Patente", "Transporte", "TR", "Estado", "Fila Interplantas"], sinCtl.map(k => [fechaCorta(k.x.f), el("b", {}, k.x.pat), k.x.tr, k.x.triTxt, k.parcial ? "Control parcial" : "Sin control", String(k.x.i)]), 280) : el("div", {class: "nota"}, "Ninguno.")))));
+  // ---- verificaciones de recepción a ciegas
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Verificaciones de recepción a ciegas (R6.1.2 y R6.1.4)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Una vez por semana como mínimo, el supervisor acompaña una descarga y registra si el verificador contó sin mirar el remito ni el pedido y si su conteo coincidió con el DT. Para MKTP o pallets mixtos, elegí ese tipo (se pide al menos una por mes)."),
+    t61Lista((c.ver || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), [["fecha", "Fecha", "fecha"], ["tipo", "Tipo", "sel", ["T1 (interplanta)", "MKTP / pallet mixto"]], ["viaje", "Patente / DT", "txt", 120],
+      ["verificador", "Verificador", "txt", 130], ["ciega", "¿A ciegas?", "sino"], ["coincide", "¿Coincidió con el DT?", "sino"], ["obs", "Observación", "opc", 200]],
+      l => t61Guardar({ver: l}, "Verificación guardada."), "Todavía no hay verificaciones cargadas.")));
+  // ---- SOP
+  const iL = el("input", {class: "inp", value: c.sop.link, placeholder: "Link al SOP de recepción T1 (Drive)", style: "min-width:280px"}), iV = el("input", {class: "inp", value: c.sop.version, placeholder: "Versión", style: "width:90px"});
+  const iF = el("input", {class: "inp", type: "date", value: c.sop.fecha, style: "width:150px"}), cFr = el("input", {type: "checkbox"}), cPu = el("input", {type: "checkbox"});
+  const cMk = el("input", {type: "checkbox"}), iML = el("input", {class: "inp", value: c.mktp.link, placeholder: "Link al procedimiento de MKTP / pallets mixtos", style: "min-width:280px"}), iMF = el("input", {class: "inp", type: "date", value: c.mktp.fecha, style: "width:150px"});
+  cFr.checked = c.sop.frescura; cPu.checked = c.sop.puertas; cMk.checked = !c.mktp.aplica;
+  [iL, iV, iF, cFr, cPu, cMk, iML, iMF].forEach(i => i.disabled = !ed);
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "SOP de recepción (R6.1.1 y R6.1.3)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "El SOP describe paso a paso la recepción de todos los modales (interplanta, MKTP, devoluciones de planta…), incluida la recepción a ciegas, y se relaciona con la Política de Frescura y Rotación (FEFO, control de vencimientos) y con el Control en Puertas (guardia / verificador). Se considera actualizado si se revisó en el último año."),
+    el("div", {style: "display:flex;gap:10px;flex-wrap:wrap;align-items:center"}, iL, iV, el("label", {}, "Actualizado el ", iF), c.sop.link ? el("a", {href: c.sop.link, target: "_blank", rel: "noopener"}, "Abrir SOP") : null),
+    el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:6px"}, el("label", {}, cFr, " Se relaciona con la Política de Frescura y Rotación"), el("label", {}, cPu, " Se relaciona con el Control en Puertas")),
+    el("div", {style: "display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px"}, el("label", {}, cMk, " No hay recepción de MKTP ni desconsolidación de pallets mixtos (R6.1.3 y R6.1.4 = N/A)"), iML, el("label", {}, "Actualizado el ", iMF),
+      c.mktp.link ? el("a", {href: c.mktp.link, target: "_blank", rel: "noopener"}, "Abrir") : null),
+    ed ? el("button", {class: "btn prim", style: "margin-top:8px", onclick: () => t61Guardar({sop: {link: iL.value.trim(), version: iV.value.trim(), fecha: iF.value, frescura: cFr.checked, puertas: cPu.checked}, mktp: {aplica: !cMk.checked, link: iML.value.trim(), fecha: iMF.value}}, "SOP guardado.")}, "Guardar SOP") : el("div", {class: "nota"}, "Solo los admins pueden cambiarlo.")));
+  // ---- operarios y OWD
+  const filasOp = ops.map(o => { const w = owdDe(o.nombre), ok = o.capacitado && w && w.cumple >= c.metaOwd * 100;
+    return [el("b", {}, o.nombre), o.puesto || "", o.capacitado ? fechaCorta(o.capacitado) : el("span", {style: `color:${T1_COL.mal}`}, "sin formación"), w ? `${fechaCorta(w.fecha)} · ${nf0.format(w.cumple)}%` : el("span", {style: `color:${T1_COL.mal}`}, "sin OWD vigente"),
+      el("b", {style: `color:${ok ? T1_COL.ok : T1_COL.mal}`}, ok ? "OK" : "Falta")]; });
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Operarios de recepción: formación y OWD (R6.1.5)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, `Todos los que participan de la recepción (verificadores, autoelevadoristas, guardia) tienen que estar formados en el SOP y tener una OWD. Se toma como vigente la OWD de los últimos 6 meses con ≥ ${fPct(c.metaOwd)} de pasos cumplidos.`),
+    ops.length ? tablaSimple(["Operario", "Puesto", "Formado en el SOP", "Última OWD", "Estado"], filasOp, 280) : null,
+    el("div", {style: "margin-top:8px"}, el("b", {}, "Operarios")),
+    t61Lista(ops, [["nombre", "Nombre", "txt", 160], ["puesto", "Puesto", "sel", ["Verificador", "Autoelevadorista", "Guardia", "Supervisor", "Otro"]], ["capacitado", "Formado en el SOP el", "fecha"]],
+      l => t61Guardar({operarios: l}, "Operarios guardados."), "Todavía no hay operarios cargados."),
+    el("div", {style: "margin-top:10px"}, el("b", {}, "Registro de OWD")),
+    t61Lista((c.owd || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), [["fecha", "Fecha", "fecha"], ["operario", "Operario", "sel", ops.length ? ops.map(o => o.nombre) : ["(cargá operarios)"]], ["evaluador", "Evaluador", "txt", 130],
+      ["cumple", "% de pasos cumplidos", "num"], ["obs", "Observación", "opc", 220]],
+      l => t61Guardar({owd: l}, "OWD guardada."), "Todavía no hay OWD cargadas.")));
+  // ---- plan de acción
+  const est = {pend: ["Pendiente", "#e08a00"], curso: ["En curso", "#3b6fb6"], ok: ["Hecha", "#2fae6b"]}, ac = c.acciones || [];
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Plan de acción (6.1)"),
+    ac.length ? tablaSimple(["Fecha", "Requisito", "Problema", "Acción", "Responsable", "Vence", "Estado", ""], ac.map((a, i) => [fechaCorta(a.fecha), a.req, a.prob, a.acc, a.resp || "", a.venc ? fechaCorta(a.venc) : "",
+      ed ? (s => { s.value = a.est || "pend"; return s; })(el("select", {class: "inp", style: "min-width:0", onchange: e => { const l = ac.slice(); l[i] = {...a, est: e.target.value}; t61Guardar({acciones: l}); }}, ...Object.entries(est).map(([k, [t]]) => el("option", {value: k}, t))))
+        : el("b", {style: `color:${est[a.est || "pend"][1]}`}, est[a.est || "pend"][0]),
+      ed ? el("button", {class: "btn", style: "margin:0;padding:2px 8px", onclick: () => { if (confirm("¿Borrar esta acción?")) t61Guardar({acciones: ac.filter((_, j) => j !== i)}); }}, "✕") : ""]), 300) : null,
+    t61Lista([], [["fecha", "Fecha", "fecha"], ["req", "Requisito", "sel", ["R6.1.1 SOP", "R6.1.2 Recepción a ciegas", "R6.1.3/4 MKTP y pallets mixtos", "R6.1.5 Formación y OWD", "Calidad del dato"]],
+      ["prob", "Problema", "txt", 220], ["acc", "Acción", "txt", 220], ["resp", "Responsable", "txt", 120], ["venc", "Vence", "fecha"]],
+      l => t61Guardar({acciones: [...ac, ...l.map(x => ({...x, est: "pend"}))]}, "Acción guardada."), ac.length ? "" : "Todavía no hay acciones cargadas.")));
+  return p;
+}};
+
 // ============================================================================ DESCARGAR BASES
 // Bajar a Excel/CSV las bases que ya están en Firebase (las suben las bajadas automáticas). Sirve cuando Chess está caído:
 // lo último que se bajó queda disponible. Solo lee: no toca Chess ni las bajadas.
@@ -5434,7 +5592,7 @@ PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
     el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`, target: "_blank"}, "Abastecimiento 2026")));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
