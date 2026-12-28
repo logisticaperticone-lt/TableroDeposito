@@ -4525,6 +4525,8 @@ function t1Parse(R) {
     }
     if (x.inf.length) { const min = (a, b) => a != null && b != null ? Math.max(0, (b - a) / 60000) : null; x.esp = min(x.lleg, x.ini); x.desc = min(x.ini, x.fin); x.post = min(x.fin, x.sal); }
   }
+  // clave del camión para cruzar con la foto de la planilla (foto_interplantas.py): fecha|patente|n.º de vez en el día
+  const occ = new Map(); for (const x of out) { const b = `${x.f}|${x.pat}`, n = occ.get(b) || 0; occ.set(b, n + 1); x.k = `${b}|${n}`; }
   for (const x of out) { x.ventana = x.mLleg != null && t1EnVentana(x); x.enDia = x.fin != null && new Date(x.fin).toDateString() === x.dia.toDateString();
     x.completo = x.lleg != null && x.ini != null && x.fin != null && x.sal != null && x.desc <= 720 && x.perm <= 96 * 60; }
   return out;
@@ -4545,8 +4547,10 @@ async function cargarT1Cfg() {
   if (T1.cfgListo || LOCAL()) { T1.cfgListo = true; return; }
   const {fs, db} = FB;
   const get = async (col, n) => { try { return (await fs.getDoc(fs.doc(db, col, n))).data() || null; } catch (e) { return null; } };
-  const [cfg, sapi] = await Promise.all([get(COL_CFG, "t1_cfg"), PD.sapi ? PD.sapi : get(COL_DEP, "stock_api")]);
-  T1.cfg = cfg; T1.peso = sapi?.peso || null; T1.cfgListo = true; refrescar();
+  const [cfg, sapi, foto] = await Promise.all([get(COL_CFG, "t1_cfg"), PD.sapi ? PD.sapi : get(COL_DEP, "stock_api"), get(COL_DEP, "ip_foto")]);
+  T1.cfg = cfg; T1.peso = sapi?.peso || null;
+  try { T1.foto = foto?.d ? {inicio: foto.inicio, actualizado: foto.actualizado, d: JSON.parse(foto.d)} : null; } catch (e) { T1.foto = null; }
+  T1.cfgListo = true; refrescar();
 }
 const t1Metas = () => ({...T1_META, ...(T1.cfg?.metas || {})});
 const t1Prom = (xs, k) => { const v = xs.map(x => x[k]).filter(v => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
@@ -4670,6 +4674,74 @@ function t1PlanAccion() {
     ed ? el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"}, nueva.fecha, nueva.kpi, nueva.prob, nueva.acc, nueva.resp, nueva.venc,
       el("button", {class: "btn prim", style: "margin:0", onclick: () => { if (!nueva.acc.value.trim()) return mostrarAviso("Escribí la acción.", "warn");
         guardar([...ac, {fecha: nueva.fecha.value, kpi: nueva.kpi.value, prob: nueva.prob.value.trim(), acc: nueva.acc.value.trim(), resp: nueva.resp.value.trim(), venc: nueva.venc.value, est: "pend"}]); }}, "Agregar acción")) : null);
+}
+// ============================================================================ CALIDAD DEL DATO (6.2 / 6.3: pérdida de datos de la hoja Interplantas)
+// Completitud: qué datos faltan. Puntualidad: si se cargaron a tiempo, con la foto de la planilla que sacan las bajadas
+// (deposito_docs/ip_foto: primera vez que se vio cargado cada dato). La planilla de Google no guarda cuándo se escribió cada celda.
+const T1_CAMPOS = [["lleg", "Llegada"], ["ini", "Comienzo de descarga"], ["fin", "Fin de descarga"], ["sal", "Salida"], ["tr", "TR ingreso"]];
+const T1_CAL = {ok: ["A tiempo", "#2f8f4e"], tarde: ["Cargado tarde", "#d68400"], fin: ["Completado a fin de mes", "#c0392b"], est: ["Estimado (intuido)", "#7b5ea7"],
+  falta: ["Falta", "#c0392b"], pend: ["Pendiente (todavía en plazo)", "#8a94a3"], ant: ["Sin dato de cuándo (anterior a la primera foto)", "#8a94a3"], sinf: ["Sin foto todavía", "#8a94a3"]};
+const t1Stamp = n => { const s = String(n || ""); return s.length >= 12 ? new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12)) : null; };
+function t1EstadoCampo(x, i, k) {
+  if (x.inf?.includes(k)) return "est";
+  const tiene = k === "tr" ? x.tri.length > 0 : x[k] != null;
+  const ref = k === "sal" && x.sal != null ? new Date(new Date(x.sal).toDateString()) : new Date(x.dia);
+  const lim = new Date(ref); lim.setDate(lim.getDate() + 2);   // a tiempo = cargado el mismo día o el siguiente
+  if (!tiene) return new Date() < lim ? "pend" : "falta";
+  const F = T1.foto; if (!F) return "sinf";
+  const t = t1Stamp(F.d[x.k]?.[i]); if (!t) return "sinf";
+  const ini = new Date(F.inicio);
+  if (t - ini < 3600e3 && ref < new Date(ini.toDateString())) return "ant";   // ya estaba en la primera foto: no se sabe cuándo se cargó
+  if (t < lim) return "ok";
+  const d = t.getDate(), otroMes = t.getMonth() !== ref.getMonth();
+  return (t - lim) / 864e5 > 3 && (d >= 26 || (otroMes && d <= 5)) ? "fin" : "tarde";
+}
+function t1Calidad(xs) {
+  const cnt = Object.fromEntries(T1_CAMPOS.map(([k]) => [k, Object.fromEntries(Object.keys(T1_CAL).map(e => [e, 0]))]));
+  const cam = {med: 0, est: 0, falta: 0, pend: 0, aTiempo: 0, medibles: 0, tarde: 0};
+  for (const x of xs) {
+    const e = {}; T1_CAMPOS.forEach(([k], i) => { e[k] = t1EstadoCampo(x, i, k); cnt[k][e[k]]++; }); x.cal = e;
+    const h = ["lleg", "ini", "fin", "sal"].map(k => e[k]);
+    if (h.includes("falta")) cam.falta++; else if (h.includes("pend")) cam.pend++; else if (h.includes("est")) cam.est++; else cam.med++;
+    if (!h.some(v => v === "ant" || v === "sinf" || v === "pend")) { cam.medibles++; if (h.every(v => v === "ok")) cam.aTiempo++; else if (h.some(v => v === "tarde" || v === "fin")) cam.tarde++; }
+  }
+  return {cnt, cam, n: xs.length};
+}
+const T1_EST_AYUDA = [
+  ["Dato medido", "Lo anotó la guardia o el verificador en el momento: aparece cargado en la foto de la planilla el mismo día del camión o el siguiente."],
+  ["Dato estimado", "No se midió: se completó con una suposición. Puede ser (1) intuido por el tablero: si falta el fin de descarga se toma el comienzo del camión que se descargó después, y si falta el comienzo, el fin del anterior; o (2) cargado tarde o todo junto a fin de mes: ahí no hay forma de saber si es la hora real o una reconstrucción (de memoria, un promedio o copiando otro camión)."],
+  ["Por qué no cuenta como medido", "El R6.3.1 pide que el tiempo de ciclo esté medido en todos los camiones. Un dato estimado sirve para no perder el camión en los promedios, pero no prueba que se midió: ante el auditor es un dato no medido. Además, completar con promedios lleva el indicador al promedio y esconde los problemas: los camiones que más tardan suelen ser justamente los que se olvidan de anotar."],
+  ["Dato perdido", "Pasó el plazo (el día del camión y el siguiente) y la celda sigue vacía."],
+  ["Cómo se sabe cuándo se cargó", "La planilla de Google no guarda cuándo se escribió cada celda. Las bajadas automáticas sacan una foto de la hoja Interplantas en cada pasada (cada ~30 min en horario de trabajo) y guardan la primera vez que vieron cargado cada dato. Por eso la puntualidad se mide desde la primera foto en adelante; lo que ya estaba cargado ese día figura como “sin dato de cuándo”."]];
+function t1CalidadCard(dm, todos, periodo) {
+  const q = t1Calidad(dm), F = T1.foto, pct = (a, b) => b ? fPct(a / b) : "–";
+  const col = (v, meta, alReves) => v == null ? "" : `color:${(alReves ? v <= meta : v >= meta) ? T1_COL.ok : T1_COL.mal}`;
+  const badge = e => el("span", {title: T1_CAL[e][0], style: `display:inline-block;padding:1px 6px;border-radius:8px;font-size:11px;font-weight:700;color:#fff;background:${T1_CAL[e][1]}`}, T1_CAL[e][0].split(" (")[0]);
+  const card = el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Calidad del dato · pérdida de datos de la planilla Interplantas"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, `${periodo}. Cuántos horarios faltan, cuántos son estimados y cuántos se cargaron a tiempo (el mismo día o el siguiente). ${F ? `La puntualidad se mide desde el ${fechaCorta(String(F.inicio).slice(0, 10))} (primera foto de la planilla; última: ${String(F.actualizado || "").slice(0, 16).replace("T", " ")}).` : "La puntualidad se empieza a medir con la primera foto de la planilla que saquen las bajadas automáticas."}`));
+  card.append(el("div", {class: "tiles"},
+    tile("Camiones", nf0.format(q.n), q.cam.pend ? `${q.cam.pend} todavía en plazo para cargar` : ""),
+    tile("Con los 4 horarios medidos", el("span", {style: col(q.n ? q.cam.med / q.n : null, .9)}, pct(q.cam.med, q.n)), `${nf0.format(q.cam.med)} camiones · meta ≥ 90%`),
+    tile("Con algún horario estimado", el("span", {style: q.cam.est ? `color:${T1_CAL.est[1]}` : ""}, nf0.format(q.cam.est)), "intuido por el tablero: no cuenta como medido"),
+    tile("Con horarios que faltan", el("span", {style: col(q.n ? q.cam.falta / q.n : null, .1, true)}, pct(q.cam.falta, q.n)), `${nf0.format(q.cam.falta)} camiones: datos perdidos`),
+    tile("Cargados a tiempo", F && q.cam.medibles ? el("span", {style: col(q.cam.aTiempo / q.cam.medibles, .9)}, pct(q.cam.aTiempo, q.cam.medibles)) : "–",
+      F ? (q.cam.medibles ? `${nf0.format(q.cam.aTiempo)} de ${nf0.format(q.cam.medibles)} camiones medibles · ${nf0.format(q.cam.tarde)} con datos cargados tarde` : "todavía no hay camiones posteriores a la primera foto") : "falta la primera foto")));
+  card.append(el("div", {class: "grid g2", style: "margin-top:8px"},
+    el("div", {}, el("b", {}, "Por dato"), tablaSimple(["Dato", "Cargado", "Falta", "Estimado", "A tiempo", "Tarde", "A fin de mes", "Sin dato de cuándo"],
+      T1_CAMPOS.map(([k, t]) => { const c = q.cnt[k], car = q.n - c.falta - c.pend;
+        return [t, `${nf0.format(car)} (${pct(car, q.n)})`, c.falta ? el("b", {style: `color:${T1_COL.mal}`}, nf0.format(c.falta)) : "0", nf0.format(c.est), nf0.format(c.ok), nf0.format(c.tarde), c.fin ? el("b", {style: `color:${T1_COL.mal}`}, nf0.format(c.fin)) : "0", nf0.format(c.ant + c.sinf)]; }), 240)),
+    el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones", "4 horarios medidos", "Con estimados", "Con faltantes", "A tiempo"],
+      [...new Set(todos.map(x => x.mes))].sort().slice(-6).map(m => { const r = t1Calidad(todos.filter(x => x.mes === m));
+        return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(r.n), el("b", {style: col(r.n ? r.cam.med / r.n : null, .9)}, pct(r.cam.med, r.n)), nf0.format(r.cam.est), pct(r.cam.falta, r.n), r.cam.medibles ? pct(r.cam.aTiempo, r.cam.medibles) : "–"]; }), 240))));
+  t1Calidad(dm);   // vuelve a marcar x.cal con el período elegido (la tabla de meses los recalculó)
+  const malos = dm.filter(x => Object.values(x.cal).some(e => e === "falta" || e === "tarde" || e === "fin" || e === "est")).sort((a, b) => (a.lleg || +a.dia) - (b.lleg || +b.dia));
+  card.append(el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Camiones con datos faltantes, estimados o cargados tarde (${malos.length})`),
+    el("div", {class: "nota"}, "Para reclamar a la guardia o al verificador. La fila es la de la hoja Interplantas."),
+    malos.length ? tablaSimple(["Fecha", "Patente", "Transporte", ...T1_CAMPOS.map(c => c[1]), "Fila"],
+      malos.slice(0, 400).map(x => [fechaCorta(x.f), el("b", {}, x.pat), x.tr, ...T1_CAMPOS.map(([k]) => badge(x.cal[k])), String(x.i)]), 320) : el("div", {class: "nota"}, "Ninguno en el período.")));
+  card.append(el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, "¿Qué es un dato estimado y por qué no cuenta como medido?"),
+    el("div", {class: "ayuda-g", style: "margin-top:6px"}, ...T1_EST_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  return card;
 }
 const T1_AYUDA = [["De dónde sale", "De la hoja “Interplantas” de la planilla SIC INTERPLANTAS 2026 que completan guardia y verificador: llegada, comienzo y fin de descarga, salida, transporte, origen y envases que se cargan. Se lee en vivo cada vez que abrís la pestaña."],
   ["ATCT", "Tiempo de ciclo del camión = permanencia en el predio, de la llegada a la salida. Se abre en tres etapas: espera (llegada → comienzo de descarga), descarga y salida (fin de descarga → salida, que incluye la carga de envases cuando el camión no se va vacío). Solo cuentan los camiones con los cuatro horarios."],
@@ -4836,6 +4908,7 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
   if (intu.length) p.append(el("div", {class: "card", style: "border-left:4px solid #e0a000"}, el("h3", {style: "margin:0 0 4px"}, `⚠ Horarios intuidos (${intu.length})`),
     el("div", {class: "nota", style: "margin:0 0 6px"}, "La planilla no tiene uno de los horarios de descarga. Como los camiones del mismo día se descargan uno detrás del otro, el fin de descarga que falta se toma del comienzo del camión siguiente (o el comienzo, del fin del anterior). Se usan en los promedios, pero no cuentan como medidos para el R6.3.1: hay que confirmarlos y completarlos en la planilla."),
     tablaSimple(["Fecha", "Patente", "Llegada", "Comienzo", "Fin", "Salida", "Tomado de", "Fila"], intu.map(x => [fechaCorta(x.f), el("b", {}, x.pat), hh(x.lleg), hhI(x, "ini"), hhI(x, "fin"), hh(x.sal), x.infRef, String(x.i)]), 260)));
+  p.append(t1CalidadCard(dm, d, perTxt));
   // ---- registro incompleto (R6.3.1: todos los camiones)
   const inc = dm.filter(x => !x.completo || x.inf?.length);
   if (inc.length) p.append(el("details", {class: "card"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Registro incompleto (${inc.length} camiones sin los cuatro horarios medidos, incluye los intuidos)`),
@@ -5167,6 +5240,7 @@ PAGINAS.t62 = {t: "6.2 - Programación T1", sinFiltros: true, r() {
       el("div", {}, el("b", {}, "Precisión del producto por centro de origen"), precCen.length ? tablaSimple(["Centro", "Viajes controlados", "Sin diferencias", "Con diferencias"], precCen, 260)
         : el("div", {class: "nota"}, AB.d ? "No hay viajes con control de llegada (columna Observaciones) en el período." : "Leyendo la planilla de abastecimiento…")),
       el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones", "En ventana", "Viajes controlados", "Sin diferencias"], ult6, 260)))));
+  p.append(t1CalidadCard(dm, T1.d, txtMeses(mSel, meses)));
   p.append(t62PanelSla(c));
   p.append(t62PlanAccion(c));
   return p;
