@@ -3892,7 +3892,8 @@ function abHoja(h, mes, R, hoy) {
     const f = abFecha(r[c.f]), sku = parseInt(r[c.sku], 10);
     if (!f || !sku || f.slice(0, 7) !== mes) continue;
     const pal = abNum(r[iPal]) || 0, o = abNum(r[iOrig]), tipo = abTipo(r[c.est], f, hoy);
-    const ped = tipo === "reprog" ? 0 : (o != null ? o : pal);
+    const noSol = /NO FUE SOLICIT/.test(norm(r[c.obs]));   // cambio: planta mandó un producto que no se pidió (reemplazo de otro)
+    const ped = tipo === "reprog" ? 0 : (o != null ? o : noSol ? 0 : pal);
     const env = tipo === "ok" || tipo === "prog" ? pal : 0;
     filas.push({hoja: h, mes, f, sol: r[c.sol] || "", neg: (r[c.neg] || "").trim() || "s/d", cen: (r[c.cen] || "").trim() || "s/d", sku, det: (r[c.det] || "").trim(),
       pal, orig: o, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(0, 1), dtEnv: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(1), tipo, ped, env,
@@ -5035,7 +5036,7 @@ function t62Precision(filas) {
   const v = new Map();
   for (const r of filas) { if (r.tipo !== "ok" || !r.dt?.length || !r.obs) continue; const k = r.dt[0];
     if (!v.has(k)) v.set(k, {dt: k, f: r.f, mes: r.mes, cen: r.cen, dif: false, obs: new Set()});
-    const x = v.get(k); x.obs.add(r.obs); if (/MENOS|MAS DE|MÁS DE|FALT|SOBR|ROT|DIFER|MAL ESTADO/.test(norm(r.obs))) x.dif = true; }
+    const x = v.get(k); x.obs.add(r.obs); if (t61Dif(r.obs)) x.dif = true; }
   return [...v.values()];
 }
 function t62PanelCap(c, med) {
@@ -5268,7 +5269,12 @@ async function t61Guardar(datos, aviso) {
   if (await guardarCfg("t61_cfg", c, aviso || "Guardado: ya lo ven todos.")) { T61.cfg = c; refrescar(); }
 }
 const t61Dias = iso => iso ? (Date.now() - new Date(iso + "T12:00:00")) / 864e5 : Infinity;
-const t61Dif = obs => /MENOS|MAS DE|MÁS DE|FALT|SOBR|ROT|DIFER|MAL ESTADO|VENC/.test(norm(obs));
+const t61Dif = obs => /MENOS|MAS DE|MÁS DE|NO FUE|NO LA ENVIAN|FALT|SOBR|ROT|DIFER|MAL ESTADO|VENC/.test(norm(obs));
+// tipo de diferencia (Observaciones de ABASTECIMIENTO). Un cambio de producto = "Menos de lo solicitado" / "No fue enviado" en lo pedido
+// + "No fue solicitado" en lo que mandaron en su lugar
+const t61TipoDif = obs => { const o = norm(obs);
+  return /NO FUE SOLICIT/.test(o) ? "No fue solicitado (cambio / reemplazo)" : /NO FUE ENVIAD|NO LA ENVIAN/.test(o) ? "No fue enviado (faltante)" : /MENOS/.test(o) ? "Menos de lo solicitado (faltante)"
+    : /MAS DE|MÁS DE|SOBR/.test(o) ? "Más de lo solicitado (sobrante)" : /ROT|MAL ESTADO|VENC/.test(o) ? "Rotura / mal estado / vencido" : "Otra diferencia"; };
 // control de recepción de cada camión recibido: sus renglones de ABASTECIMIENTO (cruce TR = DT) con Observaciones cargadas
 function t61Control(xs) {
   if (AB.d) t1Wps(xs);
@@ -5345,7 +5351,8 @@ PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
   // ---- control de recepción (evidencia de recepción a ciegas)
   const porMes = meses.slice(-6).map(m => { const k = AB.d ? t61Control(T1.d.filter(x => x.mes === m && x.dia < new Date(ayer.toDateString()))).filter(z => z.cruzado) : [];
     return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(k.length), (v => el("b", {style: v == null ? "" : `color:${v >= c.metaControl ? T1_COL.ok : T1_COL.mal}`}, fPct(v)))(k.length ? k.filter(z => z.ctrl).length / k.length : null), fPct(k.length ? k.filter(z => z.dif).length / k.length : null)]; });
-  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) tipos.set(r.obs, (tipos.get(r.obs) || 0) + 1);
+  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) { const t = t61TipoDif(r.obs), v = tipos.get(t) || {n: 0, pal: 0, cam: new Set()}; v.n++; v.pal += Math.abs((r.orig ?? r.pal) - r.pal) || r.pal || 0; v.cam.add(k.x); tipos.set(t, v); }
+  const nCambio = conDif.filter(k => k.difRen.some(r => /NO FUE SOLICIT/.test(norm(r.obs)))).length;
   const sinCtl = cruz.filter(k => !k.ctrl).sort((a, b) => a.x.dia - b.x.dia);
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Control de recepción (R6.1.2)"),
     el("div", {class: "nota", style: "margin:0 0 6px"}, `${perTxt} (sin ayer ni hoy). Camiones recibidos según la hoja Interplantas cruzados con ABASTECIMIENTO (TR = DT): si todos sus renglones tienen la columna Observaciones cargada, el control de recepción está hecho. Las diferencias encontradas son la evidencia de que se cuenta a ciegas: un conteo que nunca encuentra diferencias es sospechoso.`),
@@ -5357,7 +5364,8 @@ PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
         tile("MKTP / POP / otros", nf0.format(mktp.length), "camiones en el período (hoja Interplantas)")),
       el("div", {class: "grid g2", style: "margin-top:8px"},
         el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones cruzados", "Con control", "Con diferencias"], porMes, 240)),
-        el("div", {}, el("b", {}, "Diferencias encontradas (renglones)"), tipos.size ? tablaSimple(["Observación", "Renglones"], [...tipos].sort((a, b) => b[1] - a[1]).map(([o, n]) => [o, nf0.format(n)]), 240) : el("div", {class: "nota"}, "Sin diferencias en el período."))),
+        el("div", {}, el("b", {}, "Diferencias encontradas"), tipos.size ? tablaSimple(["Tipo", "Camiones", "Renglones", "Pallets"], [...tipos].sort((a, b) => b[1].n - a[1].n).map(([o, v]) => [o, nf0.format(v.cam.size), nf0.format(v.n), nf0.format(v.pal)]), 240) : el("div", {class: "nota"}, "Sin diferencias en el período."),
+          el("div", {class: "nota", style: "margin-top:4px"}, `Cambio de producto: lo pedido queda como “Menos de lo solicitado” o “No fue enviado” y lo que mandaron en su lugar como “No fue solicitado”. ${nCambio ? nCambio + (nCambio === 1 ? " camión trajo" : " camiones trajeron") + " cambios en el período." : ""} Si en Observaciones se escribe el SKU reemplazado (ej. “No fue solicitado - reemplaza 31206”), se puede cruzar cuál reemplazó a cuál.`))),
       el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Camiones recibidos sin el control cargado (${sinCtl.length})`),
         sinCtl.length ? tablaSimple(["Fecha", "Patente", "Transporte", "TR", "Estado", "Fila Interplantas"], sinCtl.map(k => [fechaCorta(k.x.f), el("b", {}, k.x.pat), k.x.tr, k.x.triTxt, k.parcial ? "Control parcial" : "Sin control", String(k.x.i)]), 280) : el("div", {class: "nota"}, "Ninguno.")))));
   // ---- verificaciones de recepción a ciegas
