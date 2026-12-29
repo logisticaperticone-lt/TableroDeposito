@@ -3893,8 +3893,11 @@ function abHoja(h, mes, R, hoy) {
     if (!f || !sku || f.slice(0, 7) !== mes) continue;
     const pal = abNum(r[iPal]) || 0, o = abNum(r[iOrig]), tipo = abTipo(r[c.est], f, hoy);
     const noSol = /NO FUE SOLICIT/.test(norm(r[c.obs]));   // cambio: planta mandó un producto que no se pidió (reemplazo de otro)
+    // Pallets originales = lo que Belu pidió · Pallets = lo que planta dijo que iba a mandar después de los cambios.
+    // "No fue enviado" = no llegó lo prometido: llegaron 0.
+    const noEnv = /NO FUE ENVIAD|NO LA ENVIAN/.test(norm(r[c.obs])) || /NO LA ENVIAN/.test(norm(r[c.est]));
     const ped = tipo === "reprog" ? 0 : (o != null ? o : noSol ? 0 : pal);
-    const env = tipo === "ok" || tipo === "prog" ? pal : 0;
+    const env = tipo === "prog" ? pal : tipo === "ok" ? (noEnv ? 0 : pal) : 0;
     filas.push({hoja: h, mes, f, sol: r[c.sol] || "", neg: (r[c.neg] || "").trim() || "s/d", cen: (r[c.cen] || "").trim() || "s/d", sku, det: (r[c.det] || "").trim(),
       pal, orig: o, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(0, 1), dtEnv: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(1), tipo, ped, env,
       falta: tipo === "prog" || tipo === "reprog" ? 0 : Math.max(0, ped - env), mas: tipo === "ok" ? Math.max(0, env - ped) : 0});
@@ -5036,7 +5039,7 @@ function t62Precision(filas) {
   const v = new Map();
   for (const r of filas) { if (r.tipo !== "ok" || !r.dt?.length || !r.obs) continue; const k = r.dt[0];
     if (!v.has(k)) v.set(k, {dt: k, f: r.f, mes: r.mes, cen: r.cen, dif: false, obs: new Set()});
-    const x = v.get(k); x.obs.add(r.obs); if (t61Dif(r.obs)) x.dif = true; }
+    const x = v.get(k); x.obs.add(r.obs); if (t61Dif(r)) x.dif = true; }
   return [...v.values()];
 }
 function t62PanelCap(c, med) {
@@ -5269,16 +5272,21 @@ async function t61Guardar(datos, aviso) {
   if (await guardarCfg("t61_cfg", c, aviso || "Guardado: ya lo ven todos.")) { T61.cfg = c; refrescar(); }
 }
 const t61Dias = iso => iso ? (Date.now() - new Date(iso + "T12:00:00")) / 864e5 : Infinity;
-const t61Dif = obs => /MENOS|MAS DE|MÁS DE|NO FUE|NO LA ENVIAN|FALT|SOBR|ROT|DIFER|MAL ESTADO|VENC/.test(norm(obs));
-// tipo de diferencia (Observaciones de ABASTECIMIENTO). Un cambio de producto = "Menos de lo solicitado" / "No fue enviado" en lo pedido
-// + "No fue solicitado" en lo que mandaron en su lugar
-const t61TipoDif = obs => { const o = norm(obs);
-  return /NO FUE SOLICIT/.test(o) ? "No fue solicitado (cambio / reemplazo)" : /NO FUE ENVIAD|NO LA ENVIAN/.test(o) ? "No fue enviado (faltante)" : /MENOS/.test(o) ? "Menos de lo solicitado (faltante)"
-    : /MAS DE|MÁS DE|SOBR/.test(o) ? "Más de lo solicitado (sobrante)" : /ROT|MAL ESTADO|VENC/.test(o) ? "Rotura / mal estado / vencido" : "Otra diferencia"; };
+// Diferencia en la RECEPCIÓN = lo que llegó contra lo que planta prometió mandar (columna Pallets, ya con los cambios).
+// Pallets originales vs Pallets es un cambio de planta (recorte o reemplazo), no una diferencia de recepción:
+// "En depósito" = llegó lo prometido · "No fue enviado" con Pallets > 0 = no llegó lo prometido (con Pallets 0 no se había prometido nada)
+// · "- reemplazo" = cambio pedido por planta · "No fue solicitado" (sin reemplazo) = llegó algo que no estaba prometido.
+const t61TipoDif = r => { const o = norm(r?.obs ?? r);
+  if (/REEMPLAZ/.test(o)) return null;
+  if (/NO FUE ENVIAD|NO LA ENVIAN/.test(o)) return r?.pal > 0 || r?.pal == null ? "No llegó lo prometido (faltante)" : null;
+  return /NO FUE SOLICIT/.test(o) ? "Llegó sin estar prometido (sobrante)" : /MENOS/.test(o) ? "Llegó menos de lo prometido (faltante)"
+    : /MAS DE|MÁS DE|SOBR/.test(o) ? "Llegó más de lo prometido (sobrante)" : /ROT|MAL ESTADO|VENC/.test(o) ? "Rotura / mal estado / vencido"
+    : /FALT|DIFER/.test(o) ? "Otra diferencia" : null; };
+const t61Dif = r => !!t61TipoDif(r);
 // control de recepción de cada camión recibido: sus renglones de ABASTECIMIENTO (cruce TR = DT) con Observaciones cargadas
 function t61Control(xs) {
   if (AB.d) t1Wps(xs);
-  return xs.map(x => { const fs = x.wps?.filas || [], ctrl = fs.filter(r => r.obs), dif = ctrl.filter(r => t61Dif(r.obs));
+  return xs.map(x => { const fs = x.wps?.filas || [], ctrl = fs.filter(r => r.obs), dif = ctrl.filter(r => t61Dif(r));
     return {x, cruzado: !!fs.length, ctrl: fs.length > 0 && ctrl.length === fs.length, parcial: ctrl.length > 0 && ctrl.length < fs.length, dif: dif.length > 0, obs: [...new Set(ctrl.map(r => r.obs))], difRen: dif}; });
 }
 // tabla editable genérica: lista de objetos con campos [clave, título, tipo, ancho]
@@ -5351,8 +5359,8 @@ PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
   // ---- control de recepción (evidencia de recepción a ciegas)
   const porMes = meses.slice(-6).map(m => { const k = AB.d ? t61Control(T1.d.filter(x => x.mes === m && x.dia < new Date(ayer.toDateString()))).filter(z => z.cruzado) : [];
     return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(k.length), (v => el("b", {style: v == null ? "" : `color:${v >= c.metaControl ? T1_COL.ok : T1_COL.mal}`}, fPct(v)))(k.length ? k.filter(z => z.ctrl).length / k.length : null), fPct(k.length ? k.filter(z => z.dif).length / k.length : null)]; });
-  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) { const t = t61TipoDif(r.obs), v = tipos.get(t) || {n: 0, pal: 0, cam: new Set()}; v.n++; v.pal += Math.abs((r.orig ?? r.pal) - r.pal) || r.pal || 0; v.cam.add(k.x); tipos.set(t, v); }
-  const nCambio = conDif.filter(k => k.difRen.some(r => /NO FUE SOLICIT/.test(norm(r.obs)))).length;
+  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) { const t = t61TipoDif(r), v = tipos.get(t) || {n: 0, pal: 0, cam: new Set()}; v.n++; if (/NO LLEGO|SIN ESTAR/.test(norm(t))) v.pal += r.pal || 0; else v.sd = true; v.cam.add(k.x); tipos.set(t, v); }
+  const nCambio = cruz.filter(k => (k.x.wps?.filas || []).some(r => r.orig != null && r.orig !== r.pal)).length;
   const sinCtl = cruz.filter(k => !k.ctrl).sort((a, b) => a.x.dia - b.x.dia);
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Control de recepción (R6.1.2)"),
     el("div", {class: "nota", style: "margin:0 0 6px"}, `${perTxt} (sin ayer ni hoy). Camiones recibidos según la hoja Interplantas cruzados con ABASTECIMIENTO (TR = DT): si todos sus renglones tienen la columna Observaciones cargada, el control de recepción está hecho. Las diferencias encontradas son la evidencia de que se cuenta a ciegas: un conteo que nunca encuentra diferencias es sospechoso.`),
@@ -5360,12 +5368,12 @@ PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
       el("div", {class: "tiles"},
         tile("Camiones recibidos", nf0.format(rec.length), `${nf0.format(cruz.length)} cruzados con ABASTECIMIENTO`),
         tile("Con control de recepción", el("span", {style: pCtl == null ? "" : `color:${pCtl >= c.metaControl ? T1_COL.ok : T1_COL.mal}`}, fPct(pCtl)), `${nf0.format(conCtl.length)} camiones · meta ≥ ${fPct(c.metaControl)}`),
-        tile("Con diferencias en el conteo", fPct(cruz.length ? conDif.length / cruz.length : null), `${nf0.format(conDif.length)} camiones (menos/más de lo solicitado, roturas…)`),
+        tile("Con diferencias en el conteo", fPct(cruz.length ? conDif.length / cruz.length : null), `${nf0.format(conDif.length)} camiones: llegó distinto de lo que planta prometió`),
         tile("MKTP / POP / otros", nf0.format(mktp.length), "camiones en el período (hoja Interplantas)")),
       el("div", {class: "grid g2", style: "margin-top:8px"},
         el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones cruzados", "Con control", "Con diferencias"], porMes, 240)),
-        el("div", {}, el("b", {}, "Diferencias encontradas"), tipos.size ? tablaSimple(["Tipo", "Camiones", "Renglones", "Pallets"], [...tipos].sort((a, b) => b[1].n - a[1].n).map(([o, v]) => [o, nf0.format(v.cam.size), nf0.format(v.n), nf0.format(v.pal)]), 240) : el("div", {class: "nota"}, "Sin diferencias en el período."),
-          el("div", {class: "nota", style: "margin-top:4px"}, `Cambio de producto: lo pedido queda como “Menos de lo solicitado” o “No fue enviado” y lo que mandaron en su lugar como “No fue solicitado”. ${nCambio ? nCambio + (nCambio === 1 ? " camión trajo" : " camiones trajeron") + " cambios en el período." : ""} Si en Observaciones se escribe el SKU reemplazado (ej. “No fue solicitado - reemplaza 31206”), se puede cruzar cuál reemplazó a cuál.`))),
+        el("div", {}, el("b", {}, "Diferencias encontradas"), tipos.size ? tablaSimple(["Tipo", "Camiones", "Renglones", "Pallets"], [...tipos].sort((a, b) => b[1].n - a[1].n).map(([o, v]) => [o, nf0.format(v.cam.size), nf0.format(v.n), v.sd ? el("span", {class: "nota", title: "ABASTECIMIENTO no dice cuántos pallets llegaron"}, "s/d") : nf0.format(v.pal)]), 240) : el("div", {class: "nota"}, "Sin diferencias en el período."),
+          el("div", {class: "nota", style: "margin-top:4px"}, `Se compara lo que llegó contra la columna Pallets (lo que planta dijo que iba a mandar, ya con los cambios). Que Pallets originales sea distinto de Pallets es un cambio de planta, no una diferencia de recepción${nCambio ? `: ${nCambio} ${nCambio === 1 ? "camión trajo" : "camiones trajeron"} cambios en el período` : ""}. “No fue enviado” con Pallets 0 no cuenta (no se había prometido nada) y los “- reemplazo” tampoco. En “Menos/Más de lo prometido” ABASTECIMIENTO no dice cuántos pallets llegaron (s/d).`))),
       el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Camiones recibidos sin el control cargado (${sinCtl.length})`),
         sinCtl.length ? tablaSimple(["Fecha", "Patente", "Transporte", "TR", "Estado", "Fila Interplantas"], sinCtl.map(k => [fechaCorta(k.x.f), el("b", {}, k.x.pat), k.x.tr, k.x.triTxt, k.parcial ? "Control parcial" : "Sin control", String(k.x.i)]), 280) : el("div", {class: "nota"}, "Ninguno.")))));
   // ---- verificaciones de recepción a ciegas
