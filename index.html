@@ -5705,6 +5705,289 @@ async function bzBajar(b, fmt, meses, extra) {
   } catch (e) { est.msg = "No se pudo: " + (e.message || e); est.err = true; }
   refrescar();
 }
+// ===================== 2.3 - GESTIÓN DE FRESCURA (DPO Almacén 2.3) =====================
+// SAI (Stock Age Index) = % de los HL en stock que ya pasaron la fecha de bloqueo para despacho (o vencieron), medido al cierre de cada mes.
+// Stock por lote: Kardex por lote de la pestaña 3.2 (saldo al corte, y hacia atrás restando los movimientos posteriores).
+// Fecha de bloqueo: maestro del frente de estiba (hoja "Maestro sku": vida útil y días de bloqueo por código de Chess).
+//   Bloqueo para despacho = vencimiento − 25% de la vida útil (igual que el frente de estiba) · Prebloqueo = vencimiento − 40% de la vida útil.
+//   Recepción: alerta si llega con menos del 55% de vida útil, fuera de estándar con menos del 40%.
+const FR = {maestro: null, cfg: null, listo: false, cargando: null, calc: null};
+const FR_BASE = {meta: null, sop: {link: "", version: "", fecha: ""}, rec: [], cap: [], acc: []};
+const FR_COL = {ok: "#2fae6b", pre: "#e0a800", blo: "#e08a00", ven: "#d64545", sd: "#9aa3ad"};
+const frCfg = () => ({...FR_BASE, ...(FR.cfg || {}), sop: {...FR_BASE.sop, ...(FR.cfg?.sop || {})}});
+async function cargarFr() {
+  if (FR.listo) return;
+  if (LOCAL()) { FR.listo = true; return; }
+  const get = async n => { try { return (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, n))).data() || null; } catch (e) { return null; } };
+  const [m, c] = await Promise.all([get("fr_maestro"), get("fr_cfg")]);
+  FR.maestro = m; FR.cfg = c; FR.listo = true; FR.calc = null;
+}
+function asegurarFr() {
+  if (FR.listo) return true;
+  if (!FR.cargando) FR.cargando = cargarFr().finally(() => { FR.cargando = null; refrescar(); });
+  return false;
+}
+async function frGuardar(datos, aviso) {
+  if (!D.esAdmin) return;
+  const c = {...frCfg(), ...datos};
+  if (await guardarCfg("fr_cfg", c, aviso || "Guardado: ya lo ven todos.")) { FR.cfg = c; refrescar(); }
+}
+// lee el Excel del frente de estiba (hoja "Maestro sku") → {cod: [vida útil, bloqueo despacho 25%, bloqueo despacho 40%, recepción 40%, recepción 55%, HL por bulto]}
+async function frLeerMaestro(file) {
+  const X = await libXLSX(), wb = X.read(await file.arrayBuffer(), {type: "array"});
+  const hoja = wb.SheetNames.find(n => norm(n) === norm("Maestro sku")) || wb.SheetNames.find(n => /maestro/i.test(n) && /sku/i.test(n));
+  if (!hoja) throw new Error("no encontré la hoja \"Maestro sku\"");
+  const rows = X.utils.sheet_to_json(wb.Sheets[hoja], {header: 1, raw: true, defval: null});
+  const hi = rows.findIndex(r => r.some(c => norm(String(c ?? "")) === norm("Cód Tk")));
+  if (hi < 0) throw new Error("no encontré la columna \"Cód Tk\" en la hoja " + hoja);
+  const cab = rows[hi].map(c => norm(String(c ?? ""))), col = t => cab.findIndex(c => c === norm(t));
+  const iC = col("Cód Tk"), iV = col("Vida Util [d]"), iB25 = col("Bloqueo para despacho 25%"), iB40 = col("Bloqueo para despacho 40%"),
+    iR40 = col("Bloqueo para recepcion 40%"), iR55 = col("Bloqueo para recepcion 55%"), iH = col("HL/Cj");
+  if (iV < 0) throw new Error("no encontré la columna \"Vida Util [d]\"");
+  const n = v => { const x = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", ".")); return isFinite(x) ? x : 0; };
+  const m = {};
+  for (const r of rows.slice(hi + 1)) {
+    const cod = parseInt(r[iC], 10), vu = n(r[iV]); if (!cod || !(vu > 0) || m[cod]) continue;
+    const r4 = x => Math.round(x * 10000) / 10000;
+    m[cod] = [vu, iB25 >= 0 && n(r[iB25]) > 0 ? n(r[iB25]) : vu * 0.25, iB40 >= 0 && n(r[iB40]) > 0 ? n(r[iB40]) : vu * 0.4,
+      iR40 >= 0 && n(r[iR40]) > 0 ? n(r[iR40]) : vu * 0.4, iR55 >= 0 && n(r[iR55]) > 0 ? n(r[iR55]) : vu * 0.55, iH >= 0 ? r4(n(r[iH])) : 0];
+  }
+  return {m, hoja, n: Object.keys(m).length};
+}
+const frNum = d => +d.toLocaleDateString("sv-SE").replace(/-/g, "");                 // Date → yyyymmdd
+const frDate = n => new Date(Date.UTC(Math.floor(n / 1e4), Math.floor(n / 100) % 100 - 1, n % 100));
+const frDias = (a, b) => Math.round((frDate(a) - frDate(b)) / 864e5);                // días de b a a
+const frIso = n => `${Math.floor(n / 1e4)}-${String(Math.floor(n / 100) % 100).padStart(2, "0")}-${String(n % 100).padStart(2, "0")}`;
+const frSumDias = (n, d) => frNum(new Date(frDate(n).getTime() + d * 864e5 + 43200000));
+function frHlB(cod) {
+  if (!FR.hlIdx) { FR.hlIdx = new Map(); for (const a of D.A || []) if (a.hlB > 0) FR.hlIdx.set(+a.cod, a.hlB); }
+  return FR.hlIdx.get(+cod) || FR.maestro?.m?.[cod]?.[5] || 0;
+}
+function frEstado(dias, m) {
+  if (!m) return "sd";
+  return dias < 0 ? "ven" : dias <= m[1] ? "blo" : dias <= m[2] ? "pre" : "ok";
+}
+const FR_EST = {ok: "En fecha", pre: "Prebloqueo", blo: "Bloqueado para despacho", ven: "Vencido", sd: "Sin dato de vida útil"};
+// todo el cálculo (se hace una vez por carga de datos)
+function frCalcular() {
+  if (FR.calc) return FR.calc;
+  FR.hlIdx = null;
+  const M = FR.maestro?.m || {}, corte = TZ.corte ? +TZ.corte.slice(0, 10).replace(/-/g, "") : frNum(new Date());
+  // lotes: movimientos ordenados y saldo al corte
+  const lotes = [];
+  const claves = new Set([...TZ.lote.keys()]);
+  for (const [c, vs] of Object.entries(TZ.fin)) for (const v of Object.keys(vs)) claves.add(c + "|" + v);
+  for (const k of claves) {
+    const [c, v] = k.split("|"), cod = +c, vto = +v;
+    if (!vto || !TZ.conVto.has(cod)) continue;
+    const ms = (TZ.lote.get(k) || []).slice().sort((a, b) => a.f - b.f);
+    lotes.push({cod, vto, ms, fin: TZ.fin[c]?.[v]?.[0] ?? 0});
+  }
+  const saldoAl = (L, d) => L.fin - L.ms.filter(x => x.f > d).reduce((a, x) => a + x.b, 0);
+  // fotos: cierre de cada mes bajado (el mes del corte = al corte)
+  const fotos = TZ.meses.map(m => { const y = +m.slice(0, 4), mm = +m.slice(5, 7), fm = frNum(new Date(y, mm, 0)); return fm >= corte ? corte : fm; });
+  if (!fotos.includes(corte)) fotos.push(corte);
+  const foto = d => {
+    const s = {d, hl: 0, b: {ok: 0, pre: 0, blo: 0, ven: 0, sd: 0}, neg: 0, filas: []};
+    for (const L of lotes) {
+      const b = saldoAl(L, d); if (b < 0) { s.neg++; continue; } if (b < 0.01) continue;
+      const m = M[L.cod], dias = frDias(L.vto, d), est = frEstado(dias, m), h = b * frHlB(L.cod);
+      s.b[est] += h; if (est !== "sd") s.hl += h;
+      s.filas.push({cod: L.cod, vto: L.vto, b, hl: h, dias, est, m, fBlo: m ? frSumDias(L.vto, -Math.round(m[1])) : null, fPre: m ? frSumDias(L.vto, -Math.round(m[2])) : null});
+    }
+    s.sai = s.hl ? (s.b.blo + s.b.ven) / s.hl : null; s.pre = s.hl ? s.b.pre / s.hl : null;
+    return s;
+  };
+  const serie = [...new Set(fotos)].sort().map(foto), hoy = serie.find(s => s.d === corte);
+  // quiebres de FEFO según Chess: carga de un lote más nuevo habiendo saldo de uno más viejo
+  const porCod = new Map(); for (const L of lotes) { if (!porCod.has(L.cod)) porCod.set(L.cod, []); porCod.get(L.cod).push(L); }
+  const qMes = {}, qArt = new Map();
+  for (const [cod, Ls] of porCod) {
+    const bal = new Map(Ls.map(L => [L.vto, L.fin - L.ms.reduce((a, x) => a + x.b, 0)]));
+    const ev = Ls.flatMap(L => L.ms.map(x => ({...x, vto: L.vto}))).sort((a, b) => a.f - b.f || (a.t === "CARGA") - (b.t === "CARGA"));
+    for (const x of ev) {
+      if (x.t === "CARGA" && x.b < 0) {
+        const mes = String(x.f).slice(0, 4) + "-" + String(x.f).slice(4, 6), q = qMes[mes] || (qMes[mes] = {lin: 0, qui: 0, b: 0, bq: 0});
+        const viejo = [...bal].some(([v, s]) => v < x.vto && s >= 1);
+        q.lin++; q.b -= x.b; if (viejo) { q.qui++; q.bq -= x.b; const a = qArt.get(cod) || {lin: 0, qui: 0, bq: 0}; a.qui++; a.bq -= x.b; qArt.set(cod, a); }
+        const a = qArt.get(cod) || {lin: 0, qui: 0, bq: 0}; a.lin++; qArt.set(cod, a);
+      }
+      bal.set(x.vto, (bal.get(x.vto) || 0) + x.b);
+    }
+  }
+  // frescura en la recepción: remitos de ingreso con su % de vida útil restante
+  const rec = [];
+  for (const L of lotes) { const m = M[L.cod]; for (const x of L.ms) if (x.t === "REMITO" && x.b > 0) {
+    const dias = frDias(L.vto, x.f); rec.push({cod: L.cod, vto: L.vto, f: x.f, b: x.b, nro: (x.ser ? x.ser + "-" : "") + x.nro, dias, vida: m ? dias / m[0] : null, m}); } }
+  const sinMaestro = [...new Set((hoy?.filas || []).filter(f => f.est === "sd").map(f => f.cod))];
+  FR.calc = {corte, serie, hoy, qMes, qArt, rec, sinMaestro};
+  return FR.calc;
+}
+function frGraf(serie, meta) {
+  const alto = 230, box = el("div", {class: "kgraf", style: `height:${alto}px;margin-top:8px`});
+  const dibujar = () => {
+    const W = Math.max(300, box.clientWidth), H = alto, L = 46, Rr = 10, T = 22, B = 26, pts = serie.filter(s => s.sai != null);
+    if (!pts.length) { box.innerHTML = ""; return; }
+    const hi = Math.max(0.02, meta || 0, ...pts.map(p => p.sai + p.pre)) * 1.2;
+    const X = i => L + (i + .5) * (W - L - Rr) / pts.length, Y = v => T + (H - T - B) * (1 - v / hi), bw = Math.min(56, (W - L - Rr) / pts.length * .6);
+    let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    for (let k = 0; k <= 4; k++) { const v = hi * k / 4, y = Y(v); s += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" class="gr"/><text x="${L - 6}" y="${y + 3.5}" class="ax" text-anchor="end">${nf1.format(v * 100)}%</text>`; }
+    pts.forEach((p, i) => {
+      s += `<text x="${X(i)}" y="${H - 8}" class="ax" text-anchor="middle">${fechaCorta(frIso(p.d))}</text>`;
+      s += `<rect x="${X(i) - bw / 2}" y="${Y(p.sai)}" width="${bw}" height="${Y(0) - Y(p.sai)}" fill="${meta != null && p.sai > meta ? FR_COL.ven : FR_COL.blo}"/>`;
+      s += `<rect x="${X(i) - bw / 2}" y="${Y(p.sai + p.pre)}" width="${bw}" height="${Math.max(0, Y(p.sai) - Y(p.sai + p.pre) - 1)}" fill="${FR_COL.pre}" opacity=".55"/>`;
+      s += `<text x="${X(i)}" y="${Y(p.sai + p.pre) - 6}" class="vl" text-anchor="middle">${nf1.format(p.sai * 100)}%</text>`;
+    });
+    if (meta != null) s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(meta)}" y2="${Y(meta)}" stroke="#1f2328" stroke-dasharray="5 4"/><text x="${W - Rr}" y="${Y(meta) - 4}" class="ax" text-anchor="end">meta ${nf1.format(meta * 100)}%</text>`;
+    s += `</svg>`; box.innerHTML = s;
+    const svg = box.firstChild;
+    svg.addEventListener("mousemove", e => { const rx = e.clientX - svg.getBoundingClientRect().left; let bi = 0, bd = 1e9; pts.forEach((p, i) => { const d = Math.abs(X(i) - rx); if (d < bd) { bd = d; bi = i; } });
+      const p = pts[bi]; kpiTip.show(`<b>SAI al ${fechaCorta(frIso(p.d))}</b><table>${tipFila("SAI (bloqueado + vencido)", fPct(p.sai))}${tipFila("En prebloqueo", fPct(p.pre))}${tipFila("HL en stock (con vida útil)", fHL(p.hl))}${tipFila("HL bloqueados", fHL(p.b.blo))}${tipFila("HL vencidos", fHL(p.b.ven))}</table>`, e); });
+    svg.addEventListener("mouseleave", () => kpiTip.hide());
+  };
+  new ResizeObserver(() => dibujar()).observe(box);
+  const ley = el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px"},
+    ...[[FR_COL.blo, "SAI: bloqueado para despacho + vencido"], [FR_COL.pre, "Prebloqueo (todavía se despacha, hay que moverlo)"]].map(([c, t]) => el("span", {}, el("i", {style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};margin-right:5px`}), t)));
+  return el("div", {}, box, ley);
+}
+const FR_AYUDA = [
+  ["Qué pide el 2.3", "R2.3.1 (llave): el FEFO (primero en vencer, primero en salir) se cumple al 100% por la operativa diaria, por día de vencimiento. R2.3.2: todos los pallets con frente de estiba (vencimiento, prebloqueo, bloqueo). R2.3.3: todos los que intervienen capacitados en FEFO. R2.3.4: el SAI se controla todos los meses. R2.3.5: el SAI se analiza y hay acciones, con seguimiento del producto cercano al vencimiento. Puntaje: 5 todos · 3 R2.3.1 y falta uno · 1 R2.3.1 y faltan dos · 0 sin R2.3.1 o faltan tres."],
+  ["SAI (Stock Age Index)", "Índice de antigüedad del stock: % de los HL en el depósito que ya pasaron la antigüedad máxima para despachar (fecha de bloqueo) o vencieron, sobre el total de HL. Se mide al cierre de cada mes. Más bajo es mejor."],
+  ["Fechas del frente", "Salen del maestro del frente de estiba (hoja Maestro sku). Bloqueo para despacho = vencimiento − 25% de la vida útil (igual que el frente). Prebloqueo = vencimiento − 40% de la vida útil: el producto todavía sale, pero hay que priorizarlo. Ej.: Andes lata 473 (vida útil 240 días) bloquea 60 días antes del vencimiento y entra en prebloqueo 96 días antes."],
+  ["De dónde sale el stock", "Kardex por lote de Casa central (el mismo de la pestaña 3.2): saldo de cada lote al corte, y hacia atrás restando los movimientos posteriores para cada cierre de mes. Es el stock según Chess: los lotes con saldo negativo se dejan afuera (se corrigen en 3.2 → Lotes a corregir). Con LoToWarehouse pasa a ser el stock real por posición."],
+  ["Quiebres de FEFO según Chess", "Renglones de carga en los que Chess asignó un lote más nuevo habiendo saldo (≥ 1 bulto) de uno más viejo del mismo artículo. Es teórico (lo que dice el sistema, no el pallet físico), pero sirve para ver tendencia y artículos con problemas."],
+  ["Frescura en la recepción", "Cada remito de ingreso con el % de vida útil que le quedaba al llegar. Por debajo del 55% es alerta y por debajo del 40% queda fuera del estándar de recepción del maestro: es la base para pedirle a la cervecería un acuerdo (SLA) por producto que llega corto de fecha."]];
+PAGINAS.fr = {t: "2.3 - Gestión de Frescura", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...FR_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  const okFr = asegurarFr(), okTz = asegurarTraza();
+  if (!okFr || !okTz) { p.append(el("div", {class: "card"}, "Cargando Kardex por lote y maestro de vida útil…")); return p; }
+  if (TZ.error) { p.append(el("div", {class: "card"}, TZ.error)); return p; }
+  const c = frCfg(), ed = D.esAdmin, hayM = !!FR.maestro?.n;
+  const X = hayM && TZ.meses.length ? frCalcular() : null, hoy = X?.hoy;
+  const dias = iso => iso ? (Date.now() - new Date(iso + "T12:00:00")) / 864e5 : Infinity;
+  // ---- requisitos
+  const rec31 = (c.rec || []).filter(r => dias(r.fecha) <= 31), recFefo = rec31.filter(r => r.fefo).length;
+  const pal = rec31.reduce((a, r) => a + (+r.pallets || 0), 0), palOk = rec31.reduce((a, r) => a + (+r.conFrente || 0), 0), pFrente = pal ? palOk / pal : null;
+  const sopOk = !!c.sop.link && dias(c.sop.fecha) <= 366, capOk = (c.cap || []).filter(x => dias(x.fecha) <= 366);
+  const ultCierre = X ? X.serie.filter(s => s.d < X.corte).pop() || X.serie[0] : null, acc31 = (c.acc || []).filter(a => dias(a.fecha) <= 31);
+  const req = [
+    ["R2.3.1", "FEFO al 100% garantizado por la operativa diaria", sopOk && rec31.length >= 4 && recFefo === rec31.length,
+      `${sopOk ? `SOP FEFO ${c.sop.version || ""} actualizado el ${fechaCorta(c.sop.fecha)}` : "Falta el SOP de FEFO y frente de estiba (cargarlo abajo)"} · ${rec31.length} recorridos FEFO en el último mes (mínimo 4, uno por semana) · ${recFefo} con FEFO respetado.`],
+    ["R2.3.2", "Todos los pallets con frente de estiba (vto, prebloqueo, bloqueo)", rec31.length > 0 && pFrente >= 1,
+      rec31.length ? `${nf0.format(palOk)} de ${nf0.format(pal)} pallets revisados con el frente completo (${fPct(pFrente)}, meta 100%).` : "Registrá los recorridos de frente de estiba (abajo)."],
+    ["R2.3.3", "Todos los que intervienen en FEFO capacitados", capOk.length > 0 && capOk.length === (c.cap || []).length,
+      (c.cap || []).length ? `${capOk.length} de ${(c.cap || []).length} personas con capacitación en FEFO del último año.` : "Cargá las personas capacitadas en FEFO (abajo)."],
+    ["R2.3.4", "SAI controlado todos los meses", !!(X && ultCierre && ultCierre.sai != null),
+      !hayM ? "Falta cargar el maestro de vida útil (abajo, Excel del frente de estiba)." : X && ultCierre ? `SAI al ${fechaCorta(frIso(ultCierre.d))}: ${fPct(ultCierre.sai)} · se calcula solo con el Kardex por lote al cierre de cada mes.` : "Todavía no hay Kardex por lote."],
+    ["R2.3.5", "SAI analizado con acciones y seguimiento de lo cercano al vencimiento", acc31.length > 0,
+      `${acc31.length} acciones registradas en el último mes · ${(c.acc || []).filter(a => a.estado !== "Cerrada").length} abiertas en total.`]];
+  const faltan = req.slice(1).filter(x => !x[2]).length, punt = !req[0][2] ? 0 : [5, 3, 1, 0, 0][faltan];
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Requisitos DPO 2.3"),
+      el("span", {style: `padding:2px 10px;border-radius:10px;font-weight:800;color:#fff;background:${punt >= 5 ? FR_COL.ok : punt >= 3 ? FR_COL.blo : FR_COL.ven}`}, `Puntaje estimado: ${punt} / 5`),
+      el("span", {class: "nota", style: "margin:0"}, "Autoevaluación DPO 2027: 5 / 5")),
+    el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, ok, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
+      el("span", {style: `font-weight:800;color:${ok ? FR_COL.ok : FR_COL.ven};min-width:18px`}, ok ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
+  // ---- documentos
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "📋 Documentos"),
+    c.sop.link ? el("a", {class: "btn prim", href: c.sop.link, target: "_blank", rel: "noopener"}, "SOP FEFO y frente de estiba") : el("span", {class: "pill"}, "SOP FEFO: pendiente"),
+    el("a", {class: "btn", href: "docs/SOP_Trazabilidad_R3.2.1.pdf", target: "_blank", rel: "noopener"}, "SOP R3.2.1 Trazabilidad por lote"),
+    el("a", {class: "btn", href: "docs/SOP_Recall_R3.2.3.pdf", target: "_blank", rel: "noopener"}, "SOP R3.2.3 Recall y simulacro"),
+    el("a", {class: "btn", href: "docs/Planilla_Recall_R3.2.3.xlsx", download: "Planilla Recall R3.2.3.xlsx"}, "Planilla de recall")));
+  // ---- SAI
+  if (!hayM) p.append(el("div", {class: "card aviso-box amar"}, "Para calcular el SAI falta el maestro de vida útil: cargá el Excel del frente de estiba (hoja Maestro sku) en la tarjeta de abajo."));
+  if (X && hoy) {
+    const meta = c.meta, iMeta = numIn(meta != null ? meta * 100 : "", "ej. 2");
+    const tot = hoy.hl + hoy.b.sd, proxBlo = hoy.filas.filter(f => f.est === "pre" && f.fBlo && frDias(f.fBlo, X.corte) <= 30);
+    p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "SAI · índice de antigüedad del stock (R2.3.4)"),
+      el("div", {class: "nota", style: "margin:0 0 6px"}, `Stock según Kardex por lote al ${fechaCorta(TZ.corte)} · ${rangoTxt(TZ.meses)}. Lotes con saldo negativo fuera del cálculo: ${nf0.format(hoy.neg)}.`),
+      el("div", {class: "tiles"},
+        tile("SAI hoy", el("span", {style: meta != null ? `color:${hoy.sai > meta ? FR_COL.ven : FR_COL.ok}` : ""}, fPct(hoy.sai)), `${fHL(hoy.b.blo + hoy.b.ven)} HL bloqueados o vencidos de ${fHL(hoy.hl)} HL${meta != null ? ` · meta ≤ ${fPct(meta)}` : ""}`),
+        tile("Último cierre", fPct(ultCierre?.sai), ultCierre ? `al ${fechaCorta(frIso(ultCierre.d))}` : ""),
+        tile("En prebloqueo", fPct(hoy.pre), `${fHL(hoy.b.pre)} HL · todavía se despachan, priorizar`),
+        tile("Bloquean en 30 días", nf0.format(proxBlo.length) + " lotes", `${fHL(proxBlo.reduce((a, f) => a + f.hl, 0))} HL · plan de reacción`),
+        tile("Sin dato de vida útil", fPct(tot ? hoy.b.sd / tot : null), `${X.sinMaestro.length} artículos con stock que no están en el maestro`, X.sinMaestro.length ? "alerta" : "")),
+      frGraf(X.serie, meta),
+      tablaSimple(["Fecha", "HL en stock", "En fecha", "Prebloqueo", "Bloqueado", "Vencido", "SAI", "Prebloqueo %"], X.serie.slice().reverse().map(s => [fechaCorta(frIso(s.d)) + (s.d === X.corte ? " (corte)" : ""),
+        fHL(s.hl), fHL(s.b.ok), fHL(s.b.pre), fHL(s.b.blo), fHL(s.b.ven), el("b", {style: meta != null ? `color:${s.sai > meta ? FR_COL.ven : FR_COL.ok}` : ""}, fPct(s.sai)), fPct(s.pre)]), 260),
+      el("div", {style: "display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"}, el("label", {}, "Meta de SAI (%) ", iMeta),
+        ed ? el("button", {class: "btn", style: "margin:0", onclick: () => { const v = parseNum(iMeta.value); frGuardar({meta: iMeta.value.trim() ? v / 100 : null}, "Meta guardada."); }}, "Guardar meta") : null,
+        el("span", {class: "nota", style: "margin:0"}, "La define la zona o la Jefatura de Operaciones."))));
+    // ---- lotes en riesgo
+    const ord = {ven: 0, blo: 1, pre: 2};
+    const riesgo = hoy.filas.filter(f => f.est in ord).sort((a, b) => ord[a.est] - ord[b.est] || a.dias - b.dias);
+    const filtro = ST.frEst || "todos", vis = riesgo.filter(f => filtro === "todos" || f.est === filtro);
+    const cab = ["Estado", "Código", "Artículo", "Vto (lote)", "Bloqueo", "Prebloqueo", "Días al vto", "Bultos", "HL"];
+    const fila = f => [FR_EST[f.est], f.cod, TZ.art[f.cod] || "", fVto(f.vto), f.fBlo ? fVto(f.fBlo) : "", f.fPre ? fVto(f.fPre) : "", f.dias, nfB.format(f.b), fHL(f.hl)];
+    p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, `Lotes en riesgo al ${fechaCorta(TZ.corte)} (R2.3.5)`),
+      el("div", {class: "nota", style: "margin:0 0 6px"}, "Plan de reacción: los de prebloqueo se priorizan (ofrecer con acción comercial, mandar primero, mover a la cancha de salida); los bloqueados no salen sin waiver de Calidad; los vencidos van a destrucción con su código de motivo (3.4). Cada desvío se registra en Acciones."),
+      el("div", {style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"},
+        seg([["todos", `Todos (${riesgo.length})`], ["ven", `Vencidos (${riesgo.filter(f => f.est === "ven").length})`], ["blo", `Bloqueados (${riesgo.filter(f => f.est === "blo").length})`], ["pre", `Prebloqueo (${riesgo.filter(f => f.est === "pre").length})`]], filtro, k => { ST.frEst = k; }),
+        el("button", {class: "btn", style: "margin:0", onclick: () => csvDescarga(`lotes_en_riesgo_${TZ.corte.slice(0, 10)}.csv`, cab, vis.map(fila))}, "Descargar (CSV)")),
+      vis.length ? tablaSimple(cab, vis.map(f => { const r = fila(f); r[0] = el("b", {style: `color:${FR_COL[f.est]}`}, r[0]); r[2] = `${r[2]}`; return r; }), 380) : el("div", {class: "nota"}, "No hay lotes en ese estado.")));
+    // ---- quiebres FEFO
+    const qm = Object.entries(X.qMes).sort();
+    const qa = [...X.qArt].filter(([, a]) => a.qui).sort((a, b) => b[1].bq - a[1].bq).slice(0, 15);
+    p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Quiebres de FEFO según Chess (R2.3.1)"),
+      el("div", {class: "nota", style: "margin:0 0 6px"}, "Renglones de carga donde Chess asignó un lote más nuevo habiendo saldo de uno más viejo. Es el lote teórico del sistema, no el pallet físico: la evidencia física sale de los recorridos FEFO de abajo."),
+      el("div", {class: "grid g2"},
+        el("div", {}, el("b", {}, "Por mes"), tablaSimple(["Mes", "Renglones de carga", "Con quiebre", "% renglones", "% bultos"], qm.map(([m, q]) => [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(q.lin), nf0.format(q.qui), fPct(q.lin ? q.qui / q.lin : null), fPct(q.b ? q.bq / q.b : null)]), 240)),
+        el("div", {}, el("b", {}, "Artículos con más bultos en quiebre"), qa.length ? tablaSimple(["Artículo", "Renglones con quiebre", "Bultos"], qa.map(([cod, a]) => [tzArt(cod), `${nf0.format(a.qui)} de ${nf0.format(a.lin)}`, nfB.format(a.bq)]), 240) : el("div", {class: "nota"}, "Sin quiebres.")))));
+    // ---- frescura en recepción
+    const recM = {}; for (const r of X.rec) { const m = String(r.f).slice(0, 4) + "-" + String(r.f).slice(4, 6), o = recM[m] || (recM[m] = {n: 0, b: 0, a55: 0, a40: 0, sd: 0});
+      o.n++; o.b += r.b; if (r.vida == null) o.sd++; else if (r.vida < 0.4) o.a40 += r.b; else if (r.vida < 0.55) o.a55 += r.b; }
+    const cortos = X.rec.filter(r => r.vida != null && r.vida < 0.55).sort((a, b) => b.f - a.f);
+    p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Frescura en la recepción"),
+      el("div", {class: "nota", style: "margin:0 0 6px"}, "Vida útil que le quedaba a cada lote al entrar con el remito de la cervecería. Lo que llega corto de fecha se reclama a planta (SLA de producto “derramado”) y se prioriza en el FEFO desde el primer día."),
+      el("div", {class: "grid g2"},
+        el("div", {}, el("b", {}, "Por mes (bultos)"), tablaSimple(["Mes", "Renglones de ingreso", "Bultos", "Con 40-55% de vida", "Con menos del 40%"], Object.entries(recM).sort().map(([m, o]) => [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(o.n), nfB.format(o.b), nfB.format(o.a55), el("b", {style: o.a40 ? `color:${FR_COL.ven}` : ""}, nfB.format(o.a40))]), 240)),
+        el("div", {}, el("b", {}, `Ingresos cortos de fecha (${cortos.length})`), cortos.length ? tablaSimple(["Fecha", "Remito", "Artículo", "Vto", "Bultos", "Vida útil restante"], cortos.slice(0, 200).map(r => [fYmd(r.f), r.nro, tzArt(r.cod), fVto(r.vto), nfB.format(r.b), el("b", {style: `color:${r.vida < 0.4 ? FR_COL.ven : FR_COL.blo}`}, fPct(r.vida))]), 240) : el("div", {class: "nota"}, "Ninguno.")))));
+  }
+  // ---- recorridos FEFO / frente de estiba
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Recorridos FEFO y frente de estiba (R2.3.1 y R2.3.2)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Una vez por semana como mínimo, el supervisor recorre canchas y picking: cuenta los pallets revisados, cuántos tienen el frente completo (vto, prebloqueo, bloqueo) y si se está sacando el vencimiento más próximo (por día, no por mes)."),
+    t61Lista((c.rec || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), [["fecha", "Fecha", "fecha"], ["sector", "Cancha / sector", "txt", 120], ["pallets", "Pallets revisados", "num", 70],
+      ["conFrente", "Con frente completo", "num", 70], ["fefo", "¿FEFO respetado?", "sino"], ["quien", "Verificó", "txt", 120], ["obs", "Observación", "opc", 200]],
+      l => frGuardar({rec: l}, "Recorrido guardado."), "Todavía no hay recorridos cargados.")));
+  // ---- capacitación
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Capacitación en FEFO (R2.3.3)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Todos los que intervienen (supervisores, verificadores, autoelevadoristas, armadores de picking) capacitados en el SOP de FEFO y frente de estiba. Se toma como vigente la del último año."),
+    t61Lista((c.cap || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre)), [["nombre", "Nombre", "txt", 160], ["puesto", "Puesto", "txt", 130], ["fecha", "Capacitado el", "fecha"], ["obs", "Observación", "opc", 160]],
+      l => frGuardar({cap: l}, "Capacitación guardada."), "Todavía no hay capacitaciones cargadas.")));
+  // ---- acciones
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Acciones sobre frescura y FEFO (R2.3.5)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Lo que se decide al revisar el SAI en la reunión mensual: lotes a priorizar, waivers, reclamos a planta, quiebres de FEFO a corregir. Las que necesitan seguimiento se cargan también como PDA en el seguimiento DPO."),
+    t61Lista((c.acc || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), [["fecha", "Fecha", "fecha"], ["tema", "Problema (artículo / lote)", "txt", 180], ["accion", "Acción", "txt", 200], ["resp", "Responsable", "txt", 110],
+      ["estado", "Estado", "sel", ["Abierta", "En curso", "Cerrada"]], ["obs", "Observación", "opc", 150]],
+      l => frGuardar({acc: l}, "Acción guardada."), "Todavía no hay acciones cargadas.")));
+  // ---- SOP
+  const iL = el("input", {class: "inp", value: c.sop.link, placeholder: "Link al SOP de FEFO y frente de estiba", style: "min-width:280px"}), iV = el("input", {class: "inp", value: c.sop.version, placeholder: "Versión", style: "width:90px"});
+  const iF = el("input", {class: "inp", type: "date", value: c.sop.fecha, style: "width:150px"}); [iL, iV, iF].forEach(i => i.disabled = !ed);
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "SOP de FEFO y frente de estiba"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Política de frescura y rotación: cómo se garantiza el FEFO por día de vencimiento sin WMS, el estándar de frente de estiba (vto, prebloqueo, bloqueo, colores) y el plan de reacción para lo cercano al vencimiento. Se considera actualizado si se revisó en el último año."),
+    el("div", {style: "display:flex;gap:10px;flex-wrap:wrap;align-items:center"}, iL, iV, el("label", {}, "Actualizado el ", iF)),
+    ed ? el("button", {class: "btn prim", style: "margin-top:8px", onclick: () => frGuardar({sop: {link: iL.value.trim(), version: iV.value.trim(), fecha: iF.value}}, "SOP guardado.")}, "Guardar SOP") : el("div", {class: "nota"}, "Solo los admins pueden cambiarlo.")));
+  // ---- maestro
+  const fi = el("input", {type: "file", accept: ".xls,.xlsx,.xlsm", style: "display:none"});
+  fi.addEventListener("change", async () => {
+    const f = fi.files[0]; if (!f) return;
+    try {
+      const r = await frLeerMaestro(f);
+      if (!r.n) return mostrarAviso("No encontré códigos con vida útil en el archivo.", "warn");
+      const datos = {m: r.m, n: r.n, archivo: f.name, hoja: r.hoja};
+      if (await guardarCfg("fr_maestro", datos, `Maestro cargado: ${r.n} códigos con vida útil.`)) { FR.maestro = {...datos, actualizado: new Date().toISOString()}; FR.calc = null; refrescar(); }
+    } catch (e) { mostrarAviso("No se pudo leer el archivo: " + e.message, "err"); }
+  });
+  const mm = FR.maestro;
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Maestro de vida útil (frente de estiba)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Se carga el mismo Excel con el que se imprime el frente de estiba (hoja Maestro sku): de ahí salen la vida útil y los días de bloqueo de cada código. Volver a cargarlo cuando entren códigos nuevos."),
+    el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"},
+      mm?.n ? el("span", {}, el("b", {}, `${nf0.format(mm.n)} códigos`), ` · ${mm.archivo || ""} · cargado ${mm.actualizado ? fechaCorta(mm.actualizado.slice(0, 10)) : ""}${mm.por ? " por " + mm.por.split("@")[0] : ""}`) : el("span", {class: "pill"}, "sin cargar"),
+      ed ? el("button", {class: "btn prim", style: "margin:0", onclick: () => fi.click()}, mm?.n ? "Actualizar maestro" : "Cargar maestro (.xls)") : el("span", {class: "nota", style: "margin:0"}, "Lo carga un admin."), fi),
+    X && X.sinMaestro.length ? el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer"}, `Artículos con stock que no están en el maestro (${X.sinMaestro.length})`),
+      tablaSimple(["Código", "Artículo", "Bultos en stock"], X.sinMaestro.map(cod => [cod, TZ.art[cod] || "", nfB.format(hoy.filas.filter(f => f.cod === cod).reduce((a, f) => a + f.b, 0))]), 240)) : null));
+  return p;
+}};
 PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
   const p = el("div");
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "📥 Descargar bases"),
@@ -5743,7 +6026,7 @@ PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
     el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`, target: "_blank"}, "Abastecimiento 2026")));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
