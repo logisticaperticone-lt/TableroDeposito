@@ -3884,7 +3884,7 @@ function abTipo(est, f, hoy) {
 }
 function abHoja(h, mes, R, hoy) {
   const cab = R[0] || [], ix = (...ps) => cab.findIndex(x => ps.some(p => norm(x).startsWith(p)));
-  const iPal = cab.findIndex(x => /^PALLETS(?! ORIG)/.test(norm(x))), iOrig = ix("PALLETS ORIG");
+  const iPal = cab.findIndex(x => /^PALLETS(?! ORIG| RECIB)/.test(norm(x))), iOrig = ix("PALLETS ORIG"), iRec = ix("PALLETS RECIB");
   const c = {sol: ix("SOLICITUD"), f: ix("DESPACHO"), neg: ix("NEGOCIO"), cen: ix("CENTRO", "UBICACION DE INICIO"), sku: ix("SKU"), det: ix("DETALLE"),
     bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV"), dt: cab.findIndex(x => /^DT\b/.test(norm(x)))};
   const filas = [];
@@ -3897,9 +3897,10 @@ function abHoja(h, mes, R, hoy) {
     // "No fue enviado" = no llegó lo prometido: llegaron 0.
     const noEnv = /NO FUE ENVIAD|NO LA ENVIAN/.test(norm(r[c.obs])) || /NO LA ENVIAN/.test(norm(r[c.est]));
     const ped = tipo === "reprog" ? 0 : (o != null ? o : noSol ? 0 : pal);
-    const env = tipo === "prog" ? pal : tipo === "ok" ? (noEnv ? 0 : pal) : 0;
+    const rec = iRec >= 0 && String(r[iRec] ?? "").trim() !== "" ? abNum(r[iRec]) : null;   // columna opcional "Pallets recibidos"
+    const env = tipo === "prog" ? pal : tipo === "ok" ? (rec != null ? rec : noEnv ? 0 : pal) : 0;
     filas.push({hoja: h, mes, f, sol: r[c.sol] || "", neg: (r[c.neg] || "").trim() || "s/d", cen: (r[c.cen] || "").trim() || "s/d", sku, det: (r[c.det] || "").trim(),
-      pal, orig: o, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(0, 1), dtEnv: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(1), tipo, ped, env,
+      pal, orig: o, rec, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(0, 1), dtEnv: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(1), tipo, ped, env,
       falta: tipo === "prog" || tipo === "reprog" ? 0 : Math.max(0, ped - env), mas: tipo === "ok" ? Math.max(0, env - ped) : 0});
   }
   return filas;
@@ -5277,12 +5278,141 @@ const t61Dias = iso => iso ? (Date.now() - new Date(iso + "T12:00:00")) / 864e5 
 // "En depósito" = llegó lo prometido · "No fue enviado" con Pallets > 0 = no llegó lo prometido (con Pallets 0 no se había prometido nada)
 // · "- reemplazo" = cambio pedido por planta · "No fue solicitado" (sin reemplazo) = llegó algo que no estaba prometido.
 const t61TipoDif = r => { const o = norm(r?.obs ?? r);
+  if (r?.rec != null && r.obs) {   // con "Pallets recibidos" cargado manda el número
+    if (/ROT|MAL ESTADO|VENC/.test(o)) return "Rotura / mal estado / vencido";
+    return r.rec < r.pal ? (r.rec === 0 ? "No llegó lo prometido (faltante)" : "Llegó menos de lo prometido (faltante)") : r.rec > r.pal ? (r.pal === 0 ? "Llegó sin estar prometido (sobrante)" : "Llegó más de lo prometido (sobrante)") : null; }
   if (/REEMPLAZ/.test(o)) return null;
   if (/NO FUE ENVIAD|NO LA ENVIAN/.test(o)) return r?.pal > 0 || r?.pal == null ? "No llegó lo prometido (faltante)" : null;
   return /NO FUE SOLICIT/.test(o) ? "Llegó sin estar prometido (sobrante)" : /MENOS/.test(o) ? "Llegó menos de lo prometido (faltante)"
     : /MAS DE|MÁS DE|SOBR/.test(o) ? "Llegó más de lo prometido (sobrante)" : /ROT|MAL ESTADO|VENC/.test(o) ? "Rotura / mal estado / vencido"
     : /FALT|DIFER/.test(o) ? "Otra diferencia" : null; };
 const t61Dif = r => !!t61TipoDif(r);
+// ============================================================================ REEMPLAZOS (planilla de Belu) + INCONSISTENCIAS de ABASTECIMIENTO
+// REEMPLAZOS: una hoja por mes ("12.26"), un renglón por producto que planta cambió: Orden, SKU original, paletas grabadas
+// (lo que Belu pidió) y asignadas (lo que planta dejó), y hasta 5 reemplazos (SKU, descripción, paletas). Se cruza con
+// ABASTECIMIENTO por solicitud (últimos 6 dígitos) + SKU. En ABASTECIMIENTO: Pallets originales = lo pedido · Pallets = lo
+// prometido por planta después de los cambios · Observaciones = lo que llegó contra lo prometido · Pallets recibidos (opcional).
+const RZ_ID = "1sAghLDDOMuV3_SWnfhj7hxinFh0gfcUwFPQAuC1-GQY", RZ_LINK = `https://docs.google.com/spreadsheets/d/${RZ_ID}/edit`, RZ_REGLA = "2026-12-29";
+const RZ = {d: null, cargando: false, error: null};
+const rzSol = s => String(s || "").replace(/\D/g, "").slice(-6);
+async function cargarRz(forzar) {
+  if (RZ.cargando || (RZ.d && !forzar)) return; RZ.cargando = true; RZ.error = null; refrescar();
+  try {
+    const t = await (await fetch(`https://docs.google.com/spreadsheets/d/${RZ_ID}/htmlview?_=${Date.now()}`)).text();
+    const hojas = [...t.matchAll(/name:\s*"(\d{2})\.(\d{2})"[\s\S]{0,400}?gid:\s*"(\d+)"/g)].map(m => ({mes: `20${m[2]}-${m[1]}`, gid: m[3]}));
+    if (!hojas.length) throw new Error("no se pudo leer la planilla REEMPLAZOS (¿está compartida como “Cualquier persona con el enlace · Lector”?)");
+    const MES = {ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, sept: 9, oct: 10, nov: 11, dic: 12};
+    const filas = [];
+    await Promise.all(hojas.map(async ({mes, gid}) => {
+      let R; try { R = abCsv(await (await fetch(`https://docs.google.com/spreadsheets/d/${RZ_ID}/export?format=csv&gid=${gid}&_=${Date.now()}`)).text()); } catch (e) { return; }
+      const cab = (R[0] || []).map(x => norm(x)), ix = p => cab.findIndex(x => p.test(x));
+      const c = {sol: ix(/^ORDEN/), sku: ix(/^SKU$/), des: ix(/^DESCRIPCI/), grab: ix(/^PALETAS (GRABADAS|ORIGINAL)/), asig: ix(/^PALETAS ASIGNADAS/)};
+      if (c.sol < 0 || c.sku < 0) return;
+      const reps = []; cab.forEach((x, i) => { if (/^SKU (R|REEMP)/.test(x)) reps.push(i); });
+      for (const r of R.slice(1)) {
+        const sku = parseInt(r[c.sku], 10); if (!sku) continue;
+        const fs = String(r[0] || "").trim(); let f = null, m;
+        if ((m = fs.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) f = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+        else if ((m = fs.match(/^(\d{1,2})[-\s]*([a-zA-Z]+)/)) && MES[m[2].toLowerCase()]) f = `${mes.slice(0, 4)}-${String(MES[m[2].toLowerCase()]).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+        const rp = reps.map(i => ({sku: parseInt(r[i], 10) || null, des: (r[i + 1] || "").trim(), pal: abNum(r[i + 2]) || 0})).filter(x => x.sku || x.pal);
+        filas.push({mes, f, sol: rzSol(r[c.sol]), solTxt: String(r[c.sol] || "").trim(), sku, des: (r[c.des] || "").trim(), grab: abNum(r[c.grab]), asig: abNum(r[c.asig]), reps: rp});
+      }
+    }));
+    RZ.d = {filas, t: new Date()};
+  } catch (e) { RZ.error = e.message || String(e); }
+  RZ.cargando = false; refrescar();
+}
+const RZ_TIPOS = {
+  sol: ["Dice “No fue solicitado” pero tiene Pallets originales", "Si se había pedido y planta lo cambió: “Menos de lo solicitado - reemplazo”.", 1],
+  rec: ["Pallets recibidos no coincide con la observación", "Revisar la observación o los recibidos.", 1],
+  rep: ["Debería decir “- reemplazo”", "Desde el 29/12 los productos de REEMPLAZOS llevan “- reemplazo” en Observaciones.", 1],
+  repSin: ["Dice “- reemplazo” pero no está en REEMPLAZOS", "Sumarlo a REEMPLAZOS (qué cambió por qué).", 2],
+  noAb: ["Está en REEMPLAZOS pero no en ABASTECIMIENTO", "Revisar número de orden / SKU en las dos planillas.", 2],
+  repNoAb: ["Reemplazo anotado en REEMPLAZOS que no está en ABASTECIMIENTO", "Cargar el renglón (“No fue solicitado - reemplazo”) o confirmar que no vino.", 2],
+  grab: ["Pallets originales distintos de las grabadas en REEMPLAZOS", "Unificar el dato en las dos planillas.", 2],
+  asig: ["Pallets distintos de los asignados en REEMPLAZOS", "Confirmar cuánto prometió planta y corregir la planilla que esté mal.", 2],
+  sinSku: ["Reemplazo sin SKU / renglón sin orden en REEMPLAZOS", "Completar REEMPLAZOS.", 2],
+  revert: ["Llegó lo original pero figura cambiado en REEMPLAZOS (revertido sin marcar)", "Poner Pallets originales = Pallets.", 3],
+  cambio: ["Vino como cambio (sin pedir) y no está en REEMPLAZOS", "Si fue un cambio de planta: sumarlo a REEMPLAZOS. Si vino de la nada: “No fue solicitado”.", 3],
+  sinOrig: ["Cambio o diferencia sin Pallets originales", "Cargar cuántos pallets se habían pedido.", 4]};
+function rzAnalisis(meses) {
+  const todas = AB.d?.filas || [], ab = todas.filter(r => meses.includes(r.mes) && r.tipo === "ok"), rz = (RZ.d?.filas || []).filter(r => meses.includes(r.mes));
+  const porAb = new Map(); for (const r of todas) { const k = rzSol(r.sol) + "|" + r.sku; if (!porAb.has(k)) porAb.set(k, []); porAb.get(k).push(r); }
+  const solAb = new Map(); for (const r of todas) { const s = rzSol(r.sol); if (!solAb.has(s)) solAb.set(s, []); solAb.get(s).push(r); }
+  const orig = new Map(), repDe = new Map();
+  for (const z of RZ.d?.filas || []) { orig.set(z.sol + "|" + z.sku, z); for (const p of z.reps) if (p.sku) repDe.set(z.sol + "|" + p.sku, z); }
+  const inc = new Map(), add = (r, t, det) => { const k = (r.sol || "") + "|" + r.sku + "|" + (r.f || ""); if (!inc.has(k)) inc.set(k, {r, t: [], det: []}); const x = inc.get(k); if (!x.t.includes(t)) x.t.push(t); if (det && !x.det.includes(det)) x.det.push(det); };
+  const hayRz = !!RZ.d;
+  for (const r of ab) {
+    if (!r.obs) continue;
+    const o = norm(r.obs), k = rzSol(r.sol) + "|" + r.sku, zo = orig.get(k), zr = repDe.get(k), nueva = r.f >= RZ_REGLA;
+    const rep = /REEMPLAZ/.test(o), menos = /MENOS/.test(o), noEnv = /NO FUE ENVIAD|NO LA ENVIAN/.test(o), mas = /MAS DE|MÁS DE/.test(o), noSol = /NO FUE SOLICIT/.test(o), dep = /^EN DEPOSITO/.test(o);
+    if (noSol && !rep && r.orig > 0) add(r, "sol", zo ? `en REEMPLAZOS: ${zo.grab ?? "?"} → ${zo.asig ?? "?"}` : "");
+    if (r.rec != null) {
+      if ((dep && r.rec !== r.pal) || (menos && r.rec >= r.pal) || (mas && r.rec <= r.pal) || (noEnv && r.rec > 0)) add(r, "rec", `prometidos ${nf0.format(r.pal)} · recibidos ${nf0.format(r.rec)}`);
+    }
+    if ((menos || noEnv || mas) && r.orig == null && !rep) add(r, "sinOrig", "");
+    if (!hayRz) continue;
+    if (zo) {
+      if (zo.grab != null && r.orig != null && r.orig !== zo.grab) add(r, "grab", `grabadas ${zo.grab} · asignadas ${zo.asig ?? "?"}`);
+      if (zo.asig != null && r.pal !== zo.asig && r.pal !== zo.grab) add(r, "asig", `grabadas ${zo.grab ?? "?"} · asignadas ${zo.asig}`);
+      if (r.orig == null) add(r, zo.grab != null && r.pal === zo.grab && r.pal > 0 ? "revert" : "sinOrig", `grabadas ${zo.grab ?? "?"} · asignadas ${zo.asig ?? "?"}`);
+      if (nueva && !rep && r.pal !== zo.grab) add(r, "rep", "");
+    } else if (!zr && (r.orig === 0 || (r.orig == null && noSol)) && r.pal > 0 && !(noSol && !rep && nueva)) add(r, "cambio", "");
+    if (zr && nueva && !rep) add(r, "rep", `reemplaza a ${zr.sku} ${zr.des}`);
+    if (rep && !zo && !zr) add(r, "repSin", "");
+  }
+  if (hayRz) for (const z of rz) {
+    const base = {f: z.f, sol: z.solTxt, mes: z.mes, obs: "", orig: z.grab, pal: z.asig};
+    if (!z.sol) { add({...base, sku: z.sku, det: z.des}, "sinSku", "renglón sin número de orden"); continue; }
+    const ord = solAb.get(z.sol) || [];
+    if (ord.length && ord.every(r => r.tipo !== "ok")) continue;   // orden anulada / clonada / NR: no se mira
+    if (!porAb.has(z.sol + "|" + z.sku)) add({...base, sku: z.sku, det: z.des}, "noAb", ord.length ? "la orden está, el producto no" : "la orden no está en ABASTECIMIENTO");
+    for (const p of z.reps) {
+      if (!p.sku) add({...base, sku: z.sku, det: z.des}, "sinSku", `${p.pal} pal sin SKU de reemplazo`);
+      else if (!porAb.has(z.sol + "|" + p.sku)) add({...base, sku: p.sku, det: p.des, orig: null, pal: p.pal}, "repNoAb", `reemplaza a ${z.sku} ${z.des}`);
+    }
+  }
+  const lista = [...inc.values()].map(x => ({...x, prio: Math.min(...x.t.map(t => RZ_TIPOS[t][2]))}))
+    .sort((a, b) => a.prio - b.prio || String(b.r.f).localeCompare(String(a.r.f)));
+  const cambios = rz.map(z => { const a = (porAb.get(z.sol + "|" + z.sku) || [])[0];
+    const estado = !a ? "Sin datos en ABASTECIMIENTO" : a.tipo !== "ok" ? a.est : a.orig != null && a.pal > 0 && a.pal === a.orig ? "Revertido: planta mandó lo original" : !a.obs ? "Todavía sin control" : "Reemplazado";
+    return {z, a, estado}; });
+  return {lista, cambios};
+}
+function rzCard(meses, perTxt) {
+  const card = el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"},
+    el("h3", {style: "margin:0"}, "Cambios de producto (reemplazos) e inconsistencias en ABASTECIMIENTO"),
+    el("a", {class: "btn", href: RZ_LINK, target: "_blank", rel: "noopener", style: "margin:0"}, "Abrir REEMPLAZOS"),
+    el("a", {class: "btn", href: AB_LINK, target: "_blank", rel: "noopener", style: "margin:0"}, "Abrir ABASTECIMIENTO"),
+    el("button", {class: "btn", style: "margin:0", onclick: () => { cargarRz(true); cargarAbas(true); }}, "Releer planillas")));
+  card.append(el("div", {class: "nota", style: "margin:2px 0 8px"}, `${perTxt}. Cruza la planilla REEMPLAZOS de Belu con ABASTECIMIENTO por solicitud + SKU (solo renglones facturados / despachados). Pallets originales = lo pedido · Pallets = lo que planta prometió después de los cambios · Observaciones = lo que llegó contra lo prometido. Desde el 29/12 los productos cambiados llevan “Menos de lo solicitado - reemplazo” y lo que vino en su lugar “No fue solicitado - reemplazo”; si planta terminó mandando lo original, originales = Pallets.`));
+  if (!AB.d) { card.append(el("div", {class: "nota"}, "Leyendo ABASTECIMIENTO…")); return card; }
+  if (!RZ.d && !RZ.error && !RZ.cargando) cargarRz();
+  if (RZ.error) card.append(el("div", {style: `color:${T1_COL.mal};font-weight:700;margin-bottom:6px`}, "REEMPLAZOS: " + RZ.error + ". Se muestran solo las inconsistencias propias de ABASTECIMIENTO."));
+  else if (!RZ.d) card.append(el("div", {class: "nota"}, "Leyendo la planilla REEMPLAZOS…"));
+  const {lista, cambios} = rzAnalisis(meses);
+  const porTipo = new Map(); for (const x of lista) for (const t of x.t) porTipo.set(t, (porTipo.get(t) || 0) + 1);
+  const nRev = cambios.filter(x => x.estado.startsWith("Revertido")).length, p1 = lista.filter(x => x.prio === 1).length;
+  card.append(el("div", {class: "tiles"},
+    tile("Productos cambiados por planta", RZ.d ? nf0.format(cambios.length) : "–", RZ.d ? `${nf0.format(new Set(cambios.map(x => x.z.sol)).size)} solicitudes · ${nf0.format(cambios.reduce((a, x) => a + Math.max(0, (x.z.grab || 0) - (x.z.asig || 0)), 0))} pallets cambiados` : "falta la planilla REEMPLAZOS"),
+    tile("Cambios revertidos", RZ.d ? nf0.format(nRev) : "–", "planta terminó mandando lo original"),
+    tile("Inconsistencias para revisar", el("span", {style: `color:${lista.length ? T1_COL.mal : T1_COL.ok}`}, nf0.format(lista.length)), `${nf0.format(p1)} de prioridad 1 (error claro)`)));
+  if (RZ.d) card.append(el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Cambios de producto (${cambios.length})`),
+    cambios.length ? tablaSimple(["Fecha", "Solicitud", "DT", "Producto pedido", "Grabadas → asignadas", "Vino en su lugar", "Observación en ABASTECIMIENTO", "Estado"],
+      cambios.sort((a, b) => String(b.z.f).localeCompare(String(a.z.f))).map(x => [x.z.f ? fechaCorta(x.z.f) : "", x.z.sol, x.a?.dt?.[0] || "", `${x.z.sku} ${x.z.des}`, `${x.z.grab ?? "?"} → ${x.z.asig ?? "?"}`,
+        x.z.reps.map(p => `${nf0.format(p.pal)} pal ${p.sku || "(sin SKU)"} ${p.des}`.trim()).join(" · ") || "–", x.a?.obs || "",
+        el("b", {style: `color:${x.estado.startsWith("Revertido") ? T1_COL.tard : x.estado === "Reemplazado" ? T1_COL.ok : "#8a94a3"}`}, x.estado)]), 340)
+      : el("div", {class: "nota"}, "Sin cambios en el período.")));
+  card.append(el("details", {open: lista.length > 0 && lista.length <= 40, style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Inconsistencias para revisar (${lista.length})`),
+    porTipo.size ? el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"}, ...[...porTipo].sort((a, b) => RZ_TIPOS[a[0]][2] - RZ_TIPOS[b[0]][2] || b[1] - a[1]).map(([t, n]) =>
+      el("span", {title: RZ_TIPOS[t][1], style: `padding:2px 8px;border-radius:9px;font-size:12px;font-weight:700;background:${RZ_TIPOS[t][2] === 1 ? "#fdecea" : RZ_TIPOS[t][2] === 2 ? "#fff4d6" : "#eef2f6"};color:${RZ_TIPOS[t][2] === 1 ? "#a3281d" : "#4a5361"}`}, `${RZ_TIPOS[t][2]} · ${RZ_TIPOS[t][0]}: ${n}`))) : null,
+    lista.length ? tablaSimple(["Prio.", "Fecha", "Solicitud", "SKU", "Producto", "Originales", "Pallets", "Recibidos", "Observación cargada", "Qué revisar", "Cómo corregir", "Dato"],
+      lista.slice(0, 600).map(x => [String(x.prio), x.r.f ? fechaCorta(x.r.f) : "", rzSol(x.r.sol), String(x.r.sku), x.r.det || "", x.r.orig ?? "", x.r.pal ?? "", x.r.rec ?? "", x.r.obs || "",
+        el("b", {style: `color:${x.prio === 1 ? T1_COL.mal : "inherit"}`}, x.t.map(t => RZ_TIPOS[t][0]).join(" · ")), x.t.map(t => RZ_TIPOS[t][1]).join(" "), x.det.join(" · ")]), 420)
+      : el("div", {class: "nota"}, "No hay inconsistencias en el período.")));
+  return card;
+}
 // control de recepción de cada camión recibido: sus renglones de ABASTECIMIENTO (cruce TR = DT) con Observaciones cargadas
 function t61Control(xs) {
   if (AB.d) t1Wps(xs);
@@ -5359,7 +5489,7 @@ PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
   // ---- control de recepción (evidencia de recepción a ciegas)
   const porMes = meses.slice(-6).map(m => { const k = AB.d ? t61Control(T1.d.filter(x => x.mes === m && x.dia < new Date(ayer.toDateString()))).filter(z => z.cruzado) : [];
     return [`${MESES_TXT[+m.slice(5)]} ${m.slice(2, 4)}`, nf0.format(k.length), (v => el("b", {style: v == null ? "" : `color:${v >= c.metaControl ? T1_COL.ok : T1_COL.mal}`}, fPct(v)))(k.length ? k.filter(z => z.ctrl).length / k.length : null), fPct(k.length ? k.filter(z => z.dif).length / k.length : null)]; });
-  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) { const t = t61TipoDif(r), v = tipos.get(t) || {n: 0, pal: 0, cam: new Set()}; v.n++; if (/NO LLEGO|SIN ESTAR/.test(norm(t))) v.pal += r.pal || 0; else v.sd = true; v.cam.add(k.x); tipos.set(t, v); }
+  const tipos = new Map(); for (const k of conDif) for (const r of k.difRen) { const t = t61TipoDif(r), v = tipos.get(t) || {n: 0, pal: 0, cam: new Set()}; v.n++; if (r.rec != null) v.pal += Math.abs(r.pal - r.rec); else if (/NO LLEGO|SIN ESTAR/.test(norm(t))) v.pal += r.pal || 0; else v.sd = true; v.cam.add(k.x); tipos.set(t, v); }
   const nCambio = cruz.filter(k => (k.x.wps?.filas || []).some(r => r.orig != null && r.orig !== r.pal)).length;
   const sinCtl = cruz.filter(k => !k.ctrl).sort((a, b) => a.x.dia - b.x.dia);
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Control de recepción (R6.1.2)"),
@@ -5373,9 +5503,10 @@ PAGINAS.t61 = {t: "6.1 - Recepción T1", sinFiltros: true, r() {
       el("div", {class: "grid g2", style: "margin-top:8px"},
         el("div", {}, el("b", {}, "Últimos 6 meses"), tablaSimple(["Mes", "Camiones cruzados", "Con control", "Con diferencias"], porMes, 240)),
         el("div", {}, el("b", {}, "Diferencias encontradas"), tipos.size ? tablaSimple(["Tipo", "Camiones", "Renglones", "Pallets"], [...tipos].sort((a, b) => b[1].n - a[1].n).map(([o, v]) => [o, nf0.format(v.cam.size), nf0.format(v.n), v.sd ? el("span", {class: "nota", title: "ABASTECIMIENTO no dice cuántos pallets llegaron"}, "s/d") : nf0.format(v.pal)]), 240) : el("div", {class: "nota"}, "Sin diferencias en el período."),
-          el("div", {class: "nota", style: "margin-top:4px"}, `Se compara lo que llegó contra la columna Pallets (lo que planta dijo que iba a mandar, ya con los cambios). Que Pallets originales sea distinto de Pallets es un cambio de planta, no una diferencia de recepción${nCambio ? `: ${nCambio} ${nCambio === 1 ? "camión trajo" : "camiones trajeron"} cambios en el período` : ""}. “No fue enviado” con Pallets 0 no cuenta (no se había prometido nada) y los “- reemplazo” tampoco. En “Menos/Más de lo prometido” ABASTECIMIENTO no dice cuántos pallets llegaron (s/d).`))),
+          el("div", {class: "nota", style: "margin-top:4px"}, `Se compara lo que llegó contra la columna Pallets (lo que planta dijo que iba a mandar, ya con los cambios). Que Pallets originales sea distinto de Pallets es un cambio de planta, no una diferencia de recepción${nCambio ? `: ${nCambio} ${nCambio === 1 ? "camión trajo" : "camiones trajeron"} cambios en el período` : ""}. “No fue enviado” con Pallets 0 no cuenta (no se había prometido nada) y los “- reemplazo” tampoco. Si está cargada la columna “Pallets recibidos” se usa ese número; si no, en “Menos/Más de lo prometido” no se sabe cuántos pallets llegaron (s/d).`))),
       el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `Camiones recibidos sin el control cargado (${sinCtl.length})`),
         sinCtl.length ? tablaSimple(["Fecha", "Patente", "Transporte", "TR", "Estado", "Fila Interplantas"], sinCtl.map(k => [fechaCorta(k.x.f), el("b", {}, k.x.pat), k.x.tr, k.x.triTxt, k.parcial ? "Control parcial" : "Sin control", String(k.x.i)]), 280) : el("div", {class: "nota"}, "Ninguno.")))));
+  p.append(rzCard(mSel, perTxt));
   // ---- verificaciones de recepción a ciegas
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Verificaciones de recepción a ciegas (R6.1.2 y R6.1.4)"),
     el("div", {class: "nota", style: "margin:0 0 6px"}, "Una vez por semana como mínimo, el supervisor acompaña una descarga y registra si el verificador contó sin mirar el remito ni el pedido y si su conteo coincidió con el DT. Para MKTP o pallets mixtos, elegí ese tipo (se pide al menos una por mes)."),
