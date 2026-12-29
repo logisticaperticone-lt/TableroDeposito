@@ -3476,6 +3476,10 @@ PAGINAS.tz = {t: "Buscador de trazabilidad", sinFiltros: true, r() {
   if (!TZ.meses.length) { p.append(el("div", {class: "card"}, "Todavía no hay datos de trazabilidad: se bajan con la corrida de la noche (o la opción “Depósito: trazabilidad” de la bajada).")); return p; }
   p.append(el("div", {class: "nota", style: "margin:4px 0 10px"}, `Datos de ${rangoTxt(TZ.meses)} · Kardex al ${fechaCorta(TZ.corte)} · ${nf0.format(TZ.rem.size)} remitos de ingreso · ${nf0.format(TZ.car.size)} cargas · ${nf0.format(TZ.porPla.size)} planillas de reparto · actualizado ${fLocal(TZ.gen)}`));
   p.append(tarjetaExplicaTraza());
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "📋 SOP de trazabilidad por lote (R3.2.1)"),
+    el("a", {class: "btn prim", href: "docs/SOP_Trazabilidad_R3.2.1.pdf", target: "_blank", rel: "noopener"}, "Ver SOP (PDF)"),
+    el("a", {class: "btn", href: "docs/SOP_Trazabilidad_R3.2.1.docx", download: "R.3.2.1 - SOP Trazabilidad de Producto por Lote.docx"}, "SOP en Word"),
+    el("span", {class: "nota", style: "margin:0"}, "Paso a paso para ubicar un lote en el depósito y reconstruir su camino (proveedor → depósito → cliente). Rev. 29/12/2026. Hasta lanzar LoToWarehouse se usa esta pestaña con la ventana de lote.")));
   p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "📋 Procedimiento de recall (R3.2.3)"),
     el("a", {class: "btn prim", href: "docs/sop-recall.html", target: "_blank", rel: "noopener"}, "Ver SOP"),
     el("button", {class: "btn", onclick: () => abrirDocB64("SOP_Recall_Trazabilidad.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}, "SOP en Word"),
