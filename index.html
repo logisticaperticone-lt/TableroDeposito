@@ -5888,12 +5888,13 @@ PAGINAS.fr = {t: "2.3 - Gestión de Frescura", sinFiltros: true, r() {
       el("span", {class: "nota", style: "margin:0"}, "Autoevaluación DPO 2027: 5 / 5")),
     el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, ok, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
       el("span", {style: `font-weight:800;color:${ok ? FR_COL.ok : FR_COL.ven};min-width:18px`}, ok ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
-  // ---- documentos
-  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "📋 Documentos"),
-    c.sop.link ? el("a", {class: "btn prim", href: c.sop.link, target: "_blank", rel: "noopener"}, "SOP FEFO y frente de estiba") : el("span", {class: "pill"}, "SOP FEFO: pendiente"),
-    el("a", {class: "btn", href: "docs/SOP_Trazabilidad_R3.2.1.pdf", target: "_blank", rel: "noopener"}, "SOP R3.2.1 Trazabilidad por lote"),
-    el("a", {class: "btn", href: "docs/SOP_Recall_R3.2.3.pdf", target: "_blank", rel: "noopener"}, "SOP R3.2.3 Recall y simulacro"),
-    el("a", {class: "btn", href: "docs/Planilla_Recall_R3.2.3.xlsx", download: "Planilla Recall R3.2.3.xlsx"}, "Planilla de recall")));
+  // ---- documentos del 2.3
+  const doc23 = (t, link, req) => link ? el("a", {class: "btn prim", href: link, target: "_blank", rel: "noopener"}, `${t} (${req})`) : el("span", {class: "pill", title: "Todavía no está cargado"}, `${t} (${req}): pendiente`);
+  p.append(el("div", {class: "card", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("b", {}, "📋 Documentos del 2.3"),
+    doc23("SOP FEFO y frente de estiba", c.sop.link, "R2.3.1 y R2.3.2"),
+    doc23("Planilla de recorrido FEFO", c.docs?.recorrido, "R2.3.1 y R2.3.2"),
+    doc23("Registro de capacitación FEFO", c.docs?.capacitacion, "R2.3.3"),
+    el("span", {class: "nota", style: "margin:0"}, "El SAI (R2.3.4) y las acciones (R2.3.5) se ven y se registran en esta misma pestaña.")));
   // ---- SAI
   if (!hayM) p.append(el("div", {class: "card aviso-box amar"}, "Para calcular el SAI falta el maestro de vida útil: cargá el Excel del frente de estiba (hoja Maestro sku) en la tarjeta de abajo."));
   if (X && hoy) {
