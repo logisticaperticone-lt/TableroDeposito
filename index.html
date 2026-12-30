@@ -3090,19 +3090,28 @@ function cardDeudaSemanal(F) {
     el("b", {style: "display:block;margin-top:8px"}, "Movimientos de la semana"), envSvgBarras(kk, lab, O.map(o => o.pos), O.map(o => o.neg), tips, v => fInt(v), {finde: false}),
     envLey(["#c0392b", "Deuda acumulada"], ["#2fae6b", "A favor (devoluciones en FR / CMQ, ingresos)"], ["#d96565", "En contra (paletas que nos llegan con el producto)"]));
 }
-function cardComodatosClientes() {
+function cardComodatosClientes(F = []) {
   const sup = ST.cSup !== false, ms = envMeses().slice(-(ST.cMeses || 6)), com = comodatosChess().filter(x => ms.includes(x.f.slice(0, 7)) && (!sup || esSuper(x)));
   const g = new Map();
   for (const x of com) { const k = x.cli || "(sin dato del cliente)", o = g.get(k) || {cli: k, can: x.jer || x.can || "", m: {}, tot: 0, n: 0, ult: ""}; o.m[x.f.slice(0, 7)] = (o.m[x.f.slice(0, 7)] || 0) + x.bu; o.tot += x.bu; o.n++; if (x.f > o.ult) o.ult = x.f; g.set(k, o); }
   const filas = [...g.values()].sort((a, b) => b.tot - a.tot), totM = ms.map(m => com.filter(x => x.f.startsWith(m)).reduce((s, x) => s + x.bu, 0));
   const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Paletas que quedan en clientes (comodatos de Chess)", el("span", {class: "sub"}, ` · ${txtMeses(ms, envMeses())}`)),
     el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Clientes"), seg([["s", "Supermercados e híper"], ["t", "Todos"]], sup ? "s" : "t", v => ST.cSup = v === "s"),
-      el("b", {class: "lb"}, "Meses"), seg([[3, "3"], [6, "6"], [12, "12"]], ST.cMeses || 6, v => ST.cMeses = v)),
+      el("b", {class: "lb"}, "Meses"), seg([[3, "3"], [6, "6"], [12, "12"]], ST.cMeses || 6, v => ST.cMeses = v),
+      el("b", {class: "lb"}, "FR"), seg([["FR", "FR"], ["FR+CMQ", "FR + CMQ"]], ST.dCen || "FR", v => ST.dCen = v)),
     el("div", {class: "nota", style: "margin:0 0 6px"}, "Las paletas que se dejan en supermercados no se recuperan (pasan a ser de Quilmes). Esta tabla sirve para controlar el trabajo: que cada entrega tenga su comodato en Chess, qué cliente se lleva más y si algún mes se cortó la carga (un cliente que siempre recibe y un mes aparece en 0)."));
   card.append(envSvgBarras(ms, ms.map(m => mesTxt(m)), totM, ms.map(() => 0), ms.map((m, i) => `${mesTxtLargo(m)}: ${fInt(totM[i])} paletas en comodato`), v => fInt(v), {alto: 110, cPos: "#3b6fb6", finde: false}));
-  const fTot = [el("b", {}, `TOTAL (${nf0.format(filas.length)} clientes)`), "", ...totM.map(v => el("b", {}, fInt(v))), el("b", {}, fInt(totM.reduce((a, v) => a + v, 0))),
+  // lo que Quilmes acreditó en FR por mes (PBI), para comparar con los comodatos de Chess
+  const cen = ST.dCen || "FR", enC = c => cen === "FR+CMQ" ? /^(FR|CMQ)/.test(c) : c === "FR", COLFR = "#6f42c1";
+  const frM = ms.map(m => F.filter(x => x.f.startsWith(m) && enC(x.cen) && /INGRESO/i.test(x.mov) && /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal)).reduce((a, x) => a + x.bu, 0));
+  const ultPBI = F.map(x => x.f).sort().pop() || "", frT = frM.reduce((a, v) => a + v, 0), chT = totM.reduce((a, v) => a + v, 0);
+  const fFR = F.length ? [el("b", {style: `color:${COLFR}`}, `${cen === "FR" ? "FR" : "FR + CMQ"} (PBI de Quilmes)`), el("span", {style: `color:${COLFR}`}, `hasta ${fechaCorta(ultPBI)}`),
+    ...frM.map(v => el("b", {style: `color:${COLFR}`}, fInt(v))), el("b", {style: `color:${COLFR}`}, fInt(frT)), "", ""] : null;
+  const fDif = F.length ? [el("b", {style: `color:${COLFR}`}, "Diferencia (FR − Chess)"), el("span", {class: "nota", style: "margin:0"}, "positivo = Quilmes acreditó más de lo que tiene comodato en Chess"),
+    ...frM.map((v, i) => el("b", {style: `color:${v - totM[i] ? "#c0392b" : "#2f8f4e"}`}, (v - totM[i] > 0 ? "+" : "") + fInt(v - totM[i]))), el("b", {style: `color:${frT - chT ? "#c0392b" : "#2f8f4e"}`}, (frT - chT > 0 ? "+" : "") + fInt(frT - chT)), "", ""] : null;
+  const fTot = [el("b", {}, `TOTAL Chess (${nf0.format(filas.length)} clientes)`), "", ...totM.map(v => el("b", {}, fInt(v))), el("b", {}, fInt(totM.reduce((a, v) => a + v, 0))),
     el("b", {}, nf0.format(filas.reduce((a, o) => a + o.n, 0))), filas.length ? fDiaL(filas.reduce((a, o) => o.ult > a ? o.ult : a, "")) : ""];
-  card.append(filas.length ? tablaSimple(["Cliente", "Canal", ...ms.map(m => mesTxt(m)), "Total", "Comodatos", "Último"], [fTot, ...filas.map(o => [el("b", {}, o.cli), o.can,
+  card.append(filas.length ? tablaSimple(["Cliente", "Canal", ...ms.map(m => mesTxt(m)), "Total", "Comodatos", "Último"], [...(fFR ? [fFR, fDif] : []), fTot, ...filas.map(o => [el("b", {}, o.cli), o.can,
     ...ms.map(m => o.m[m] ? fInt(o.m[m]) : el("span", {style: "color:#c0392b"}, "0")), el("b", {}, fInt(o.tot)), nf0.format(o.n), fDiaL(o.ult)])], 420) : el("div", {class: "nota"}, "Sin comodatos de paletas en el período."));
   return card;
 }
@@ -3405,7 +3414,7 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
     tile(`Control al ${fechaCorta(D0.fecha)}`, fInt(alCorte), ctrl ? `✅ coincide con la deuda de cierre (${fInt(D0.saldo)})` : `⚠ la deuda de cierre cargada es ${fInt(D0.saldo)}: revisar`, ctrl ? "mm-verde" : "mm-amar"),
     tile(`Movimientos después del ${fechaCorta(D0.fecha)}`, (mvPost >= 0 ? "+" : "") + fInt(mvPost), Object.entries(cenPost).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${fInt(v)}`).join(" · ") || "sin movimientos todavía")));
   if (F.length) p.append(cardDeudaSemanal(F));
-  if (envMeses().length) p.append(cardComodatosClientes());
+  if (envMeses().length) p.append(cardComodatosClientes(F));
   if (F.length) p.append(cardChessVsDS(F));
   if (F.length) p.append(cardAjusteCHEP(F));
   // ---- cruce FR ↔ Chess
@@ -3440,7 +3449,9 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
   p.append(card);
   // sin pareja
   const lA = E.soloA.map(x => ({...x, _txt: `${x.ref} ${x.dt} ${x.cen} ${x.rem}`})), lB = E.soloB.map(x => ({...x, _txt: `${x.n} ${x.cli}`}));
-  p.append(el("div", {class: "grid g2", style: "margin-top:14px"},
+  const cruces = el("details", {class: "card", style: "margin-top:14px"}, el("summary", {style: "cursor:pointer;font-weight:700;font-size:15px"}, `Cruces FR - CHESS · ${mT} · ${E.soloA.length} solo en FR · ${E.soloB.length} solo en Chess · ${E.pares.length} emparejados`));
+  p.append(cruces);
+  cruces.append(el("div", {class: "grid g2", style: "margin-top:10px"},
     tablaPlana("d_soloA", "En FR y no en Chess", ` · ${lA.length} · ${fInt(lA.reduce((s, x) => s + x.bu, 0))} paletas`, [
       {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Centro", get: x => x.cen, asc: true}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)},
       {t: "Referencia", get: x => x.ref, asc: true}, {t: "N° DT", get: x => x.dt, asc: true}, {t: "Remito CMQ", get: x => x.rem, asc: true}], lA, {orden: 0, asc: true, alto: 420, archivo: "Solo en FR " + m, nota: "Paletas que Quilmes nos acreditó y no encuentro como comodato en Chess (cantidad y fecha)."}),
@@ -3448,18 +3459,11 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
       {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Comodato", get: x => `COMODATO-${String(x.n).padStart(8, "0")}`, asc: true}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)},
       {t: "Cliente", get: x => x.cli || "(sin dato)", asc: true}, {t: "Canal", get: x => x.can, asc: true}], lB, {orden: 0, asc: true, alto: 420, archivo: "Solo en Chess " + m, nota: "Comodatos de paletas en Chess que no aparecen ingresados en FR: posible paleta que no le llegó a Quilmes."})));
   const lP = E.pares.map(([a, b, d]) => ({f: a.f, bu: a.bu, ref: a.ref, dt: a.dt, rem: a.rem, n: b.n, cli: b.cli, fb: b.f, d, _txt: `${a.ref} ${a.rem} ${b.n} ${b.cli}`}));
-  p.append(tablaPlana("d_pares", "Emparejados", ` · ${lP.length}`, [
+  cruces.append(tablaPlana("d_pares", "Emparejados", ` · ${lP.length}`, [
     {t: "Fecha FR", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)}, {t: "Referencia", get: x => x.ref, asc: true}, {t: "Remito CMQ", get: x => x.rem, asc: true},
     {t: "Fecha Chess", get: x => x.fb, fmt: v => fechaCorta(v)}, {t: "Comodato", get: x => `COMODATO-${String(x.n).padStart(8, "0")}`, asc: true}, {t: "Cliente", get: x => x.cli, asc: true},
     {t: "Días de diferencia", get: x => x.d, num: true, fmt: v => nf0.format(v)}], lP, {orden: 0, asc: true, alto: 420, archivo: "Emparejados " + m, estilo: "margin-top:14px"}));
-  if (retiros.length) p.append(el("div", {class: "nota"}, `Además, en ${mT} hubo ${retiros.length} retiros en ${cens} por ${fInt(retiros.reduce((s, x) => s + x.bu, 0))} paletas (no entran en el cruce).`));
-  // resumen por mes
-  const filasM = ms.map(mm => { const a = F.filter(x => x.f.slice(0, 7) === mm && enC(x.cen) && /INGRESO/i.test(x.mov) && /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal)).reduce((s, x) => s + x.bu, 0);
-    const bb = comodatosChess().filter(x => x.f.slice(0, 7) === mm && (!soloSup || esSuper(x))).reduce((s, x) => s + x.bu, 0); return {mm, a, bb, hay: envMeses().includes(mm)}; }).filter(x => x.a || x.bb);
-  if (filasM.length) p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Mes a mes", el("span", {class: "sub"}, ` · ${cens} vs comodatos${soloSup ? " a supermercados" : ""}`)),
-    el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Mes", "FR (PBI)", "Chess", "Diferencia"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
-      el("tbody", {}, ...filasM.map(x => el("tr", {}, el("td", {style: "text-align:left"}, mesTxtLargo(x.mm)), el("td", {class: "num"}, fInt(x.a)), el("td", {class: "num"}, x.hay ? fInt(x.bb) : "sin bajar"),
-        el("td", {class: "num", style: x.hay && x.a - x.bb ? "color:#d64545" : ""}, x.hay ? fInt(x.a - x.bb) : "–"))))))));
+  if (retiros.length) cruces.append(el("div", {class: "nota"}, `Además, en ${mT} hubo ${retiros.length} retiros en ${cens} por ${fInt(retiros.reduce((s, x) => s + x.bu, 0))} paletas (no entran en el cruce).`));
   return p;
 }};
 
