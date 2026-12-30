@@ -3278,7 +3278,7 @@ function cardChessVsDS(F) {
     const P = F.filter(x => esChep(x) && x.f >= ini && x.f <= finP), sP = fn => P.filter(fn).reduce((s, x) => s + x.bu, 0);
     const sC = re => M.mov.filter(r => r[3] === 2777 && r[0] >= dI && r[0] <= dF && re.test(tipoBase(r[1]))).reduce((s, r) => s + r[4], 0);
     return {m, ini, finP, pRet: -sP(x => /RETIRO/i.test(x.mov)), cRem: sC(/^REMITO$/), pDev: sP(x => !/RETIRO/i.test(x.mov) && x.cen !== "FR"), cEnv: -sC(/^ENV\.VACIOS$/),
-      pFR: sP(x => !/RETIRO/i.test(x.mov) && x.cen === "FR"), cCom: -sC(/^(COMODATO|CTRACOMO)$/), cAj: sC(/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/), cRep: sC(/^(CARGA|DESCARGA)$/), fin: chessStockAl(finP)};
+      pFR: sP(x => !/RETIRO/i.test(x.mov) && x.cen === "FR"), cCom: comodatosChess().filter(x => x.f >= ini && x.f <= finP).reduce((s2, x) => s2 + x.bu, 0), cAj: sC(/^(FALTANTE|SOBRANTE|AJUSTE|DIF)/), cRep: sC(/^(CARGA|DESCARGA)$/), fin: chessStockAl(finP)};
   });
   const tot = k => rows.reduce((s, r) => s + (r[k] || 0), 0), T = {m: "Total", ...Object.fromEntries(["pRet", "cRem", "pDev", "cEnv", "pFR", "cCom", "cAj", "cRep"].map(k => [k, tot(k)])), fin: null};
   const dif = (a, b) => { const d = b - a; return el("td", {class: "num", style: Math.abs(d) > Math.max(30, Math.abs(a) * 0.05) ? "color:#d64545;font-weight:600" : "color:#2fae6b"}, d ? (d > 0 ? "+" : "") + fInt(d) : "✓"); };
@@ -3293,7 +3293,7 @@ function cardChessVsDS(F) {
     el("thead", {}, el("tr", {}, th("", "", true), el("th", {colspan: 3}, "Entran con producto"), el("th", {colspan: 3}, "Vacías devueltas a planta"), el("th", {colspan: 3}, "Dejadas en supermercados"), el("th", {colspan: 3}, "Solo Chess")),
       el("tr", {}, th("Período", "", true), th("PBI retiros", "Retiros de todos los centros (en positivo)"), th("Chess REMITO"), th("Dif.", "Chess − PBI"),
         th("PBI ingresos", "Ingresos en planta (AND, MZA, ZTE, CHEP LP…) sin FR"), th("Chess ENV.VACIOS"), th("Dif.", "Chess − PBI"),
-        th("PBI ingresos FR", "Paletas que Quilmes acredita por los remitos de supermercados"), th("Chess comodatos", "COMODATO − contra-comodato"), th("Dif.", "Chess − PBI"),
+        th("PBI ingresos FR", "Paletas que Quilmes acredita por los remitos de supermercados"), th("Chess comodatos", "Paletas de los comprobantes de comodato de Chess (todos los clientes)"), th("Dif.", "Chess − PBI"),
         th("Ajustes", "FALTANTE / SOBRANTE del Kardex (ej. auditoría)"), th("Reparto", "DESCARGA − CARGA"), th("Stock Chess", "Al final del período"))),
     el("tbody", {}, ...rows.map(r => fila(r)), fila(T, true)))));
   card.append(el("div", {class: "nota"}, `Se cuentan los movimientos desde el ${fechaCorta(A.desde)} (después del conteo) hasta el ${fechaCorta(hastaP)}, el último día del PBI cargado; los dos lados se cortan en la misma fecha. La fecha de la auditoría se cambia en la tabla de la fórmula de Quilmes, más abajo.`));
