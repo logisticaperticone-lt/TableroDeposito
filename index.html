@@ -3100,8 +3100,10 @@ function cardComodatosClientes() {
       el("b", {class: "lb"}, "Meses"), seg([[3, "3"], [6, "6"], [12, "12"]], ST.cMeses || 6, v => ST.cMeses = v)),
     el("div", {class: "nota", style: "margin:0 0 6px"}, "Las paletas que se dejan en supermercados no se recuperan (pasan a ser de Quilmes). Esta tabla sirve para controlar el trabajo: que cada entrega tenga su comodato en Chess, qué cliente se lleva más y si algún mes se cortó la carga (un cliente que siempre recibe y un mes aparece en 0)."));
   card.append(envSvgBarras(ms, ms.map(m => mesTxt(m)), totM, ms.map(() => 0), ms.map((m, i) => `${mesTxtLargo(m)}: ${fInt(totM[i])} paletas en comodato`), v => fInt(v), {alto: 110, cPos: "#3b6fb6", finde: false}));
-  card.append(filas.length ? tablaSimple(["Cliente", "Canal", ...ms.map(m => mesTxt(m)), "Total", "Comodatos", "Último"], filas.map(o => [el("b", {}, o.cli), o.can,
-    ...ms.map(m => o.m[m] ? fInt(o.m[m]) : el("span", {style: "color:#c0392b"}, "0")), el("b", {}, fInt(o.tot)), nf0.format(o.n), fDiaL(o.ult)]), 420) : el("div", {class: "nota"}, "Sin comodatos de paletas en el período."));
+  const fTot = [el("b", {}, `TOTAL (${nf0.format(filas.length)} clientes)`), "", ...totM.map(v => el("b", {}, fInt(v))), el("b", {}, fInt(totM.reduce((a, v) => a + v, 0))),
+    el("b", {}, nf0.format(filas.reduce((a, o) => a + o.n, 0))), filas.length ? fDiaL(filas.reduce((a, o) => o.ult > a ? o.ult : a, "")) : ""];
+  card.append(filas.length ? tablaSimple(["Cliente", "Canal", ...ms.map(m => mesTxt(m)), "Total", "Comodatos", "Último"], [fTot, ...filas.map(o => [el("b", {}, o.cli), o.can,
+    ...ms.map(m => o.m[m] ? fInt(o.m[m]) : el("span", {style: "color:#c0392b"}, "0")), el("b", {}, fInt(o.tot)), nf0.format(o.n), fDiaL(o.ult)])], 420) : el("div", {class: "nota"}, "Sin comodatos de paletas en el período."));
   return card;
 }
 // ---------- página: 3.3 Gestión de Activos (DPO) — requisitos, DS de envases, RACI, clasificación, SOPs y plan de acción
