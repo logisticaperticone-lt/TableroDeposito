@@ -3341,9 +3341,15 @@ function cardAjusteCHEP(F) {
   return card;
 }
 // comodatos de Chess: CHEP (2777) con concepto COMODATO en el Kardex + cliente/canal del reporte de comprobantes
+// Paletas CHEP dejadas en comodato. Desde nov-2026 los comodatos que salen de la liquidación de la CAR no mueven stock y no
+// aparecen en el Kardex: si la bajada trajo las líneas del comprobante (5º dato de com), la cantidad sale de ahí; si no
+// (meses bajados antes), del concepto COMODATO del Kardex.
 function comodatosChess() {
   const out = [];
-  for (const m of envMeses()) { const M = ENVM.meses[m], com = M.com || {};
+  for (const m of envMeses()) { const M = ENVM.meses[m], com = M.com || {}, conLin = Object.values(com).some(c => c && c[4] && typeof c[4] === "object");
+    if (conLin) { for (const [n, c] of Object.entries(com)) { const q = +(c[4]?.["2777"] || 0); if (!q || !c[0] || !String(c[0]).startsWith(m)) continue;
+        out.push({f: String(c[0]).slice(0, 10), n: +n, bu: q, cli: c[1] || "", jer: c[2] || "", can: c[3] || "", conInfo: true}); }
+      continue; }
     for (const [d, t, n, cod, b] of M.mov) if (cod === 2777 && /^COMOD/.test(t)) { const c = com[String(n)];
       out.push({f: `${m}-${String(d).padStart(2, "0")}`, n, bu: -b, cli: c ? c[1] : "", jer: c ? c[2] : "", can: c ? c[3] : "", conInfo: !!c}); } }
   return out;
