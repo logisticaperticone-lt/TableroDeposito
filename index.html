@@ -173,6 +173,7 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .ctrl b.lb{font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.3px}
 .aviso-box{border-radius:6px;padding:7px 12px;margin:0 0 12px;font-size:12.5px}
 .aviso-box.amar{background:#fff6db;border:1px solid #f2d27a;color:#6b5000}
+.aviso-box.rojo{background:#fdecea;border:1px solid #f1a9a0;color:#8a1f12}
 .aviso-box.azul{background:#eef5fe;border:1px solid #b9d6fb;color:#1d4ed8}
 .tile.tA{border-left-color:var(--cA)} .tile.tB{border-left-color:var(--cB)} .tile.tC{border-left-color:var(--cC)}
 .zona-txt{font-size:11.5px;fill:#1f2328;font-weight:600}
@@ -2835,6 +2836,8 @@ PAGINAS.env_res = {t: "Stock y movimientos", sinFiltros: true, r() {
   p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Stock al cierre de cada mes", el("span", {class: "sub"}, " · el mes en curso, al último día bajado")),
     el("div", {class: "tw", style: "max-height:none"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Envase"), ...ms.map(x => el("th", {}, mesTxt(x))))),
       el("tbody", {}, ...ENVS.map(e => el("tr", {}, el("td", {style: "text-align:left"}, e.n), ...ms.map(x => el("td", {class: "num"}, envFmt(S[x][e.cod].fin == null ? null : envVal(e, S[x][e.cod].fin)))))))))));
+  p.append(envCalidadCard());
+  envMovSecc(p, J);
   return p;
 }};
 // ---------- Cruce con planta: enviados (Kardex) vs utilizados en despachos (planilla de Belén)
@@ -2869,7 +2872,7 @@ PAGINAS.env_cruce = {t: "Cruce con planta", sinFiltros: true, r() {
   p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Cruce día por día", el("span", {class: "sub"}, " · como el “Cruce diario” de Belén")),
     el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Envase"), seg(envs.map(x => [x.cod, x.n]), sel, v => ST.envCruce = v)),
     filas.length ? el("div", {class: "tw", style: "max-height:520px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Fecha", "", "Enviados", "Utilizados", "Diferencia", "Saldo acumulado"].map((t, j) => el("th", {style: j < 2 ? "text-align:left" : ""}, t)))),
-      el("tbody", {}, ...filas.map(x => el("tr", {style: x.pr ? "color:#8a94a6" : ""}, el("td", {style: "text-align:left"}, fechaCorta(x.f)), el("td", {style: "text-align:left"}, x.pr ? "Previsto" : "Real"),
+      el("tbody", {}, ...filas.map(x => el("tr", {style: x.pr ? "color:#8a94a6" : ""}, el("td", {style: "text-align:left"}, fDiaL(x.f)), el("td", {style: "text-align:left"}, x.pr ? "Previsto" : "Real"),
         el("td", {class: "num"}, x.en ? envFmt(envVal(e, x.en)) : ""), el("td", {class: "num"}, x.ut || x.pr ? envFmt(envVal(e, x.ut + x.pr)) : ""),
         el("td", {class: "num"}, envFmt(envVal(e, x.en - x.ut - x.pr))), el("td", {class: "num", style: x.acc < 0 ? "color:#d64545" : ""}, el("b", {}, envFmt(envVal(e, x.acc))))))))) : el("div", {class: "nota"}, "Sin envíos ni despachos de este envase en el período.")));
   // despachos de planta del mes (de la planilla)
@@ -2883,12 +2886,8 @@ PAGINAS.env_cruce = {t: "Cruce con planta", sinFiltros: true, r() {
   return p;
 }};
 // ---------- Movimientos del Kardex (detalle) y envíos por comprobante
-PAGINAS.env_mov = {t: "Movimientos", sinFiltros: true, r() {
-  const p = el("div");
-  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
-  if (!envMeses().length) { p.append(sinEnvases()); return p; }
-  p.append(envBarra());
-  const J = envJunto(), M = J;
+function envMovSecc(p, J) {
+  const M = J;
   // envíos a planta/paletera por comprobante (como la hoja "Por comprobante" de Belén)
   const comp = new Map();
   for (const r of M.mov) { const [d, t, n, cod, b, u] = r; if (t !== "ENV.VACIOS") continue; const k = n, o = comp.get(k) || {f: envF(r), n, c: {}}; o.c[cod] = (o.c[cod] || 0) - envBu(ENV_IDX.get(cod), b, u); comp.set(k, o); }
@@ -2897,17 +2896,309 @@ PAGINAS.env_mov = {t: "Movimientos", sinFiltros: true, r() {
     const pal = o => ENVS.filter(e => e.tipo !== "Pallet").reduce((s, e) => s + (o.c[e.cod] || 0) / e.bxp, 0);
     p.append(el("div", {class: "card"}, el("h3", {}, "Envíos a planta y paletera por comprobante", el("span", {class: "sub"}, ` · ${J.t} · en bultos`)),
       el("div", {class: "tw", style: "max-height:480px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, el("th", {style: "text-align:left"}, "Fecha"), el("th", {style: "text-align:left"}, "Comprobante"), ...ENVS.map(e => el("th", {}, e.n)), el("th", {}, "Pallets de envases"))),
-        el("tbody", {}, ...lc.map(o => el("tr", {}, el("td", {style: "text-align:left"}, fechaCorta(o.f)), el("td", {style: "text-align:left"}, `ENV.VACIOS-${String(o.n).padStart(8, "0")}`),
+        el("tbody", {}, ...lc.map(o => el("tr", {}, el("td", {style: "text-align:left"}, fDiaL(o.f)), el("td", {style: "text-align:left"}, `ENV.VACIOS-${String(o.n).padStart(8, "0")}`),
           ...ENVS.map(e => el("td", {class: "num"}, o.c[e.cod] ? nf0.format(o.c[e.cod]) : "")), el("td", {class: "num"}, el("b", {}, nf1.format(pal(o)))))),
           el("tr", {class: "r34-k"}, el("td", {style: "text-align:left"}, el("b", {}, "Total")), el("td", {}, `${lc.length} envíos`), ...ENVS.map(e => el("td", {class: "num"}, el("b", {}, nf0.format(lc.reduce((s, o) => s + (o.c[e.cod] || 0), 0))))),
             el("td", {class: "num"}, el("b", {}, nf1.format(lc.reduce((s, o) => s + pal(o), 0))))))))));
   }
   const det = M.mov.map(r => { const [d, t, n, cod, b, u] = r, e = ENV_IDX.get(cod); return {f: envF(r), t, n, e, b, u, bu: envBu(e, b, u), _txt: `${e?.n} ${t} ${n}`}; });
   p.append(tablaPlana("env_det", "Todos los movimientos de envases", ` · Kardex de Casa central · ${J.t}`, [
-    {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Envase", get: x => x.e?.n || "", asc: true}, {t: "Movimiento", get: x => envTipo(x.t), asc: true},
+    {t: "Fecha", get: x => x.f, fmt: v => fDiaL(v)}, {t: "Envase", get: x => x.e?.n || "", asc: true}, {t: "Movimiento", get: x => envTipo(x.t), asc: true},
     {t: "Comprobante", get: x => `${x.t}-${String(x.n).padStart(8, "0")}`, asc: true}, {t: "Bultos", get: x => x.b, num: true, fmt: v => nf0.format(v)},
     {t: "Unidades", get: x => x.u, num: true, fmt: v => v ? nf0.format(v) : ""}, {t: "Pallets", get: x => x.e ? x.bu / x.e.bxp : 0, num: true, fmt: v => nf1.format(v)},
-  ], det, {orden: 0, asc: false, archivo: "Movimientos envases " + J.ms.join("_"), alto: 620, estilo: "margin-top:14px", nota: "Con signo: positivo entra al depósito, negativo sale."}));
+  ], det, {orden: 0, asc: false, archivo: "Movimientos envases " + J.ms.join("_"), alto: 620, estilo: "margin-top:14px", nota: "Con signo: positivo entra al depósito, negativo sale. Letra del día: L M X J V S D."}));
+}
+PAGINAS.env_mov = {t: "Movimientos", sinFiltros: true, r() { return PAGINAS.env_res.r(); }};   // se juntó con "Stock y movimientos"
+// ---------- Envases: día de la semana, gráficos, calidad del dato, cobertura de vacíos (30/12/2026)
+const DIA_L = ["D", "L", "M", "X", "J", "V", "S"];
+const dowIso = iso => new Date(iso.slice(0, 10) + "T12:00:00").getDay();
+const fDiaL = iso => iso ? `${DIA_L[dowIso(iso)]} ${fechaCorta(iso)}` : "";
+const envEsc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const isoDia = d => d.toLocaleDateString("sv-SE");
+const sumarDias = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDia(d); };
+// gráfico de línea (con tramo punteado después de "corte") y gráfico de barras con signo, mismos ejes x
+function envSvgLinea(keys, lab, vals, tips, fmt, {alto = 170, color = "#3b6fb6", corte = null, finde = true} = {}) {
+  const n = keys.length, vs = vals.filter(v => v != null && isFinite(v));
+  if (!n || !vs.length) return el("div", {class: "nota"}, "Sin datos para graficar.");
+  const W = Math.max(560, n * 18), L = 58, H = alto, top = 10, bot = 22, aw = (W - L) / n;
+  let lo = Math.min(...vs), hi = Math.max(...vs); if (lo === hi) { lo -= 1; hi += 1; } const pd = (hi - lo) * .08; lo -= pd; hi += pd;
+  const y = v => top + (hi - v) / (hi - lo) * (H - top - bot), x = i => L + aw * i + aw / 2, step = Math.ceil(n / 32);
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block">`];
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; s.push(`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#eef1f5"/><text x="${L - 4}" y="${y(v) + 3}" font-size="10" text-anchor="end" fill="#8a94a3">${envEsc(fmt(v))}</text>`); }
+  if (lo < 0 && hi > 0) s.push(`<line x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#9aa3af" stroke-dasharray="3 3"/>`);
+  let d = "", dd = "";
+  vals.forEach((v, i) => { if (v == null || !isFinite(v)) return; const p = `${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    if (corte != null && i > corte) dd += (dd ? " L" : "M") + p; else { d += (d ? " L" : "M") + p; if (corte != null && i === corte) dd = "M" + p; } });
+  s.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2"/>`);
+  if (dd.includes("L")) s.push(`<path d="${dd}" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="5 4"/>`);
+  vals.forEach((v, i) => { if (v == null || !isFinite(v)) return;
+    s.push(`<circle cx="${x(i)}" cy="${y(v)}" r="${n > 60 ? 1.5 : 2.5}" fill="${color}"/><rect x="${L + aw * i}" y="${top}" width="${aw}" height="${H - top - bot}" fill="transparent"><title>${envEsc(tips[i])}</title></rect>`); });
+  keys.forEach((k, i) => { if (i % step) return; const fd = finde && k.length === 10 && [0, 6].includes(dowIso(k));
+    s.push(`<text x="${x(i)}" y="${H - 7}" font-size="9" text-anchor="middle" fill="${fd ? "#c0392b" : "#5b6472"}">${envEsc(lab[i])}</text>`); });
+  s.push(`<line x1="${L}" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#d0d5dd"/></svg>`);
+  return el("div", {html: s.join("")});
+}
+function envSvgBarras(keys, lab, pos, neg, tips, fmt, {alto = 130, cPos = "#2fae6b", cNeg = "#d96565", finde = true} = {}) {
+  const n = keys.length; if (!n) return el("div", {class: "nota"}, "Sin datos para graficar.");
+  const W = Math.max(560, n * 18), L = 58, H = alto, top = 8, bot = 22, aw = (W - L) / n, bw = Math.max(2, Math.min(16, aw - 3));
+  const mx = Math.max(1e-9, ...pos, ...neg), mid = top + (H - top - bot) * (Math.max(...pos) > 0 && Math.max(...neg) > 0 ? .5 : Math.max(...neg) > 0 ? 0 : 1);
+  const esc2 = (H - top - bot) * (Math.max(...pos) > 0 && Math.max(...neg) > 0 ? .5 : 1), step = Math.ceil(n / 32);
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block">`];
+  s.push(`<text x="${L - 4}" y="${top + 8}" font-size="10" text-anchor="end" fill="#8a94a3">${envEsc(fmt(mx))}</text>`);
+  keys.forEach((k, i) => { const x0 = L + aw * i + (aw - bw) / 2, hp = pos[i] / mx * esc2, hn = neg[i] / mx * esc2;
+    if (hp > 0) s.push(`<rect x="${x0}" y="${mid - hp}" width="${bw}" height="${Math.max(1, hp)}" rx="2" fill="${cPos}"/>`);
+    if (hn > 0) s.push(`<rect x="${x0}" y="${mid}" width="${bw}" height="${Math.max(1, hn)}" rx="2" fill="${cNeg}"/>`);
+    s.push(`<rect x="${L + aw * i}" y="${top}" width="${aw}" height="${H - top - bot}" fill="transparent"><title>${envEsc(tips[i])}</title></rect>`);
+    if (!(i % step)) { const fd = finde && k.length === 10 && [0, 6].includes(dowIso(k)); s.push(`<text x="${L + aw * i + aw / 2}" y="${H - 7}" font-size="9" text-anchor="middle" fill="${fd ? "#c0392b" : "#5b6472"}">${envEsc(lab[i])}</text>`); } });
+  s.push(`<line x1="${L}" x2="${W}" y1="${mid}" y2="${mid}" stroke="#d0d5dd"/></svg>`);
+  return el("div", {html: s.join("")});
+}
+const envLey = (...it) => el("div", {class: "mm-ley"}, ...it.map(([c, t, dash]) => el("span", {}, el("span", {class: "mm-dot", style: `background:${c};${dash ? "opacity:.5" : ""}`}), t)));
+// por envase y día: entradas, salidas, stock al cierre del día y detalle por tipo de movimiento
+function envDiario() {
+  const S = envSaldos(), out = new Map(ENVS.map(e => [e.cod, new Map()])), ms = envMeses();
+  for (const m of ms) { const M = ENVM.meses[m], [a, mm] = m.split("-").map(Number), dim = new Date(a, mm, 0).getDate();
+    const ult = M.corte && String(M.corte).startsWith(m) ? +String(M.corte).slice(8, 10) : dim, run = {}, porDia = {};
+    for (const e of ENVS) run[e.cod] = S[m]?.[e.cod]?.ini ?? null;
+    for (const [d, t, , cod, b, u] of M.mov) { const e = ENV_IDX.get(cod); if (!e) continue; const v = envBu(e, b, u), k = d + "|" + cod, o = porDia[k] || (porDia[k] = {ent: 0, sal: 0, t: {}});
+      if (v >= 0) o.ent += v; else o.sal -= v; const tt = envTipo(t); o.t[tt] = (o.t[tt] || 0) + v; }
+    for (let d = 1; d <= Math.max(ult, ...M.mov.map(r => r[0])); d++) for (const e of ENVS) { const o = porDia[d + "|" + e.cod] || {ent: 0, sal: 0, t: {}};
+      if (run[e.cod] != null) run[e.cod] += o.ent - o.sal; out.get(e.cod).set(`${m}-${String(d).padStart(2, "0")}`, {...o, stock: run[e.cod]}); } }
+  return out;
+}
+// ¿alcanzan los vacíos? saldo con planta (enviados − utilizados desde el primer despacho de la planilla de Belén) + despachos previstos
+function envCobertura() {
+  const B = ENVM.belu; if (!B || !B.desp.length || !envMeses().length) return null;
+  const hoy = isoDia(new Date()), cu = B.desp.filter(x => x.cuenta && ENV_IDX.has(x.env)); if (!cu.length) return null;
+  const desde = cu.map(x => x.f).sort()[0], S = envSaldos(), ms = envMeses(), mU = ms[ms.length - 1], h7 = sumarDias(hoy, 7), h30 = sumarDias(hoy, -30);
+  const envios = {};
+  for (const m of ms) for (const [d, t, , cod, b, u] of ENVM.meses[m].mov) { if (t !== "ENV.VACIOS" || !ENV_IDX.has(cod)) continue; const f = `${m}-${String(d).padStart(2, "0")}`;
+    if (f >= desde) envios[cod] = (envios[cod] || 0) - envBu(ENV_IDX.get(cod), b, u); }
+  const filas = ENVS.filter(e => e.tipo !== "Pallet").map(e => { const de = cu.filter(x => x.env === e.cod), sum = fn => de.filter(fn).reduce((s, x) => s + x.uti, 0);
+    const uti = sum(x => x.f <= hoy), prev = sum(x => x.f > hoy), prev7 = sum(x => x.f > hoy && x.f <= h7), uti30 = sum(x => x.f > h30 && x.f <= hoy);
+    const env = envios[e.cod] || 0, saldo = env - uti, stock = S[mU]?.[e.cod]?.fin ?? null, nec = Math.max(0, prev - saldo), cons = uti30 / 30;
+    const cob = cons > 0 && stock != null ? (Math.max(0, stock) + saldo) / cons : null, alc = stock != null && stock >= nec;
+    const niv = !alc ? 0 : cob != null && cob < 7 ? 1 : 2;
+    return {e, env, uti, prev, prev7, saldo, stock, nec, cons, cob, alc, niv, hay: de.length > 0 || env > 0}; }).filter(x => x.hay);
+  return {desde, filas, act: B.act};
+}
+function envCoberturaCard() {
+  cargarBelu();
+  const card = el("div", {class: "card"}, el("h3", {}, "¿Alcanzan los vacíos?", el("span", {class: "sub"}, " · stock en depósito contra lo que piden los despachos que vienen de planta")));
+  if (!ENVM.belu) { card.append(el("div", {class: "nota"}, "Leyendo la planilla de Belén…")); return card; }
+  if (ENVM.beluErr) { card.append(el("div", {class: "aviso-box amar"}, "No pude leer la planilla de Belén: " + ENVM.beluErr)); return card; }
+  const C = envCobertura(); if (!C) { card.append(el("div", {class: "nota"}, "Todavía no hay despachos en la planilla de Belén.")); return card; }
+  const col = ["#c0392b", "#d68400", "#2f8f4e"], txt = ["No alcanza", "Justo (menos de 7 días)", "Alcanza"];
+  const rojo = C.filas.filter(x => x.niv === 0), am = C.filas.filter(x => x.niv === 1);
+  card.append(el("div", {class: "aviso-box " + (rojo.length ? "rojo" : am.length ? "amar" : ""), style: "margin:4px 0 8px"}, rojo.length ? `🔴 No alcanza el vacío de ${rojo.map(x => x.e.n).join(", ")} para los despachos previstos: hay que conseguir o mandar ${rojo.map(x => `${x.e.n} ${envFmt(envVal(x.e, x.nec - x.stock))}`).join(" · ")} ${(ST.envU || "bu") === "pal" ? "pallets" : "bultos"} más.`
+    : am.length ? `🟡 Alcanza para lo previsto, pero ${am.map(x => x.e.n).join(", ")} cubre menos de 7 días de despachos.` : "🟢 Con el vacío en depósito y lo que ya está en planta alcanza para los despachos previstos."));
+  card.append(tablaSimple(["Envase", "Stock en depósito", "Saldo en planta", "Despachos previstos", "Próximos 7 días", "Hay que mandar", "Consumo por día (30 d)", "Días de cobertura", "Estado"],
+    C.filas.map(x => [el("b", {}, x.e.n), envFmt(x.stock == null ? null : envVal(x.e, x.stock)), el("span", {style: x.saldo < 0 ? "color:#d64545" : ""}, envFmt(envVal(x.e, x.saldo))),
+      x.prev ? envFmt(envVal(x.e, x.prev)) : "", x.prev7 ? envFmt(envVal(x.e, x.prev7)) : "", x.nec ? el("b", {}, envFmt(envVal(x.e, x.nec))) : "–",
+      x.cons ? nf1.format(envVal(x.e, x.cons)) : "–", x.cob == null ? "–" : nf0.format(x.cob), el("b", {style: `color:${col[x.niv]}`}, txt[x.niv])]), 320));
+  card.append(el("div", {class: "nota"}, `Saldo en planta = envases mandados (ENV.VACIOS de Chess) − envases usados por los despachos que llegaron (planilla de Belén), desde el ${fechaCorta(C.desde)} (primer despacho de la planilla). Positivo = ya está en planta. Hay que mandar = previstos − saldo en planta; si es más que el stock en depósito, no alcanza. Días de cobertura = (stock + saldo en planta) ÷ consumo diario de los últimos 30 días.${C.act ? " Planilla actualizada " + C.act + "." : ""}`));
+  return card;
+}
+// calidad del dato del stock de envases: valores fuera de escala, negativos, unidades sueltas y conteos (ajustes de inventario)
+function envCalidadCard() {
+  const S = envSaldos(), ms = envMeses(), mU = ms[ms.length - 1], m0 = ms[0], hoy = isoDia(new Date());
+  const todos = ms.flatMap(m => ENVM.meses[m].mov.map(r => ({f: `${m}-${String(r[0]).padStart(2, "0")}`, t: r[1], n: r[2], cod: r[3], bu: envBu(ENV_IDX.get(r[3]), r[4], r[5]), u: r[5]})));
+  const filas = ENVS.map(e => { const fin = S[mU]?.[e.cod]?.fin, ini0 = S[m0]?.[e.cod]?.ini, mv = todos.filter(x => x.cod === e.cod), prob = [];
+    const aj = mv.filter(x => /FALTANTE|SOBRANTE/.test(tipoBase(x.t))).sort((a, b) => b.f.localeCompare(a.f))[0];
+    if (fin != null && fin < 0) prob.push("stock negativo");
+    if (fin != null && fin / e.bxp > 3000) prob.push(`fuera de escala (${nf0.format(fin / e.bxp)} pallets)`);
+    if (fin != null && e.ub > 1 && Math.abs(fin - Math.round(fin)) > 1e-6) prob.push(`${nf0.format(Math.round((fin - Math.floor(fin)) * e.ub))} botellas sueltas`);
+    if (!aj || t61Dias(aj.f) > 40) prob.push(aj ? `sin ajuste de inventario desde el ${fechaCorta(aj.f)}` : "nunca tuvo ajuste de inventario (¿se cuenta?)");
+    const grandes = mv.slice().sort((a, b) => Math.abs(b.bu) - Math.abs(a.bu)).slice(0, 5);
+    return {e, fin, ini0, aj, prob, grandes, serio: prob.some(p => /negativo|escala/.test(p))}; });
+  const serios = filas.filter(x => x.serio);
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Calidad del dato del stock de envases", el("span", {class: "sub"}, ` · Kardex de Chess desde ${mesTxt(m0)}`)));
+  if (serios.length) card.append(el("div", {class: "aviso-box rojo", style: "margin:4px 0 8px"}, `🔴 ${serios.map(x => `${x.e.n}: ${x.prob.filter(p => /negativo|escala/.test(p)).join(", ")}`).join(" · ")}. Con ese stock en Chess no se puede confiar en el saldo: abajo están los movimientos más grandes para encontrar de dónde viene.`));
+  card.append(tablaSimple(["Envase", `Stock al empezar ${mesTxt(m0)}`, "Stock hoy", "Último ajuste de inventario", "Qué revisar"], filas.map(x => [el("b", {}, x.e.n),
+    envFmt(x.ini0 == null ? null : envVal(x.e, x.ini0)), envFmt(x.fin == null ? null : envVal(x.e, x.fin)), x.aj ? `${fechaCorta(x.aj.f)} (${x.aj.bu > 0 ? "+" : ""}${envFmt(envVal(x.e, x.aj.bu))})` : "–",
+    x.prob.length ? el("span", {style: `color:${x.serio ? "#c0392b" : "#a86b00"}`}, x.prob.join(" · ")) : el("span", {style: "color:#2f8f4e"}, "OK")]), 320));
+  for (const x of serios) card.append(el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer;font-weight:700"}, `${x.e.n}: los 5 movimientos más grandes`),
+    tablaSimple(["Fecha", "Movimiento", "Comprobante", "Bultos", "Pallets"], x.grandes.map(g => [fDiaL(g.f), envTipo(g.t), `${g.t}-${String(g.n).padStart(8, "0")}`, nf0.format(g.bu), nf1.format(g.bu / x.e.bxp)]), 240),
+    el("div", {class: "nota"}, x.ini0 != null && Math.abs(x.ini0 / x.e.bxp) > 3000 ? `Ya arrancó ${mesTxt(m0)} con ${nf0.format(x.ini0)} bultos: el error viene de antes de que el tablero tenga datos (saldo inicial de Chess o una carga vieja).` : "Si ninguno de estos explica el número, el error viene del saldo de Chess.")));
+  card.append(el("div", {class: "nota"}, "El inventario de activos en el sistema tiene que mostrar la realidad (Handbook 3.3): si no, se cuenta y se ajusta. Un envase sin ajustes de inventario (FALTANTE / SOBRANTE) en más de 40 días probablemente no se está contando todos los meses."));
+  return card;
+}
+// ---------- página: Día a día (gráficos)
+PAGINAS.env_dia = {t: "Día a día", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  p.append(ayudaEnv());
+  if (!envMeses().length) { p.append(sinEnvases()); return p; }
+  cargarBelu();
+  const nD = ST.envDias || 30, cod = ENV_IDX.has(ST.envDiaCod) ? ST.envDiaCod : 2777, e = ENV_IDX.get(cod), u = (ST.envU || "bu") === "pal" ? "pallets" : "bultos";
+  p.append(el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Período"), seg([[14, "14 días"], [30, "30 días"], [60, "60 días"], [90, "90 días"]], nD, v => ST.envDias = v),
+    el("b", {class: "lb"}, "Ver en"), seg([["bu", "Bultos"], ["pal", "Pallets"]], ST.envU || "bu", v => ST.envU = v)));
+  p.append(envCoberturaCard());
+  const Dd = envDiario().get(cod), dias = [...Dd.keys()].sort().slice(-nD), R = dias.map(k => Dd.get(k)), lab = dias.map(k => DIA_L[dowIso(k)] + k.slice(8, 10));
+  const tipTxt = (k, o) => [fDiaL(k), `Stock al cierre: ${envFmt(o.stock == null ? null : envVal(e, o.stock))} ${u}`, `Entró ${envFmt(envVal(e, o.ent))} · salió ${envFmt(envVal(e, o.sal))}`,
+    ...Object.entries(o.t).map(([t, v]) => `${t}: ${v > 0 ? "+" : ""}${envFmt(envVal(e, v))}`)].join("\n");
+  const tips = dias.map((k, i) => tipTxt(k, R[i]));
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Stock y movimientos día por día · ${e.n}`, el("span", {class: "sub"}, ` · últimos ${nD} días · en ${u} · pasá el mouse para ver el detalle`)),
+    el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Envase"), seg(ENVS.map(x => [x.cod, x.n]), cod, v => ST.envDiaCod = v)));
+  card.append(el("b", {}, "Stock al cierre de cada día"), envSvgLinea(dias, lab, R.map(o => o.stock == null ? null : envVal(e, o.stock)), tips, v => envFmt(v)));
+  card.append(el("b", {style: "display:block;margin-top:8px"}, "Entradas y salidas"), envSvgBarras(dias, lab, R.map(o => envVal(e, o.ent)), R.map(o => envVal(e, o.sal)), tips, v => envFmt(v)),
+    envLey(["#3b6fb6", "Stock"], ["#2fae6b", "Entra (descargas de reparto, recibido de planta, sobrantes…)"], ["#d96565", "Sale (envíos a planta / paletera, cargas, comodatos…)"]),
+    el("div", {class: "nota"}, "Los días en rojo son sábado y domingo: ahí es normal que no haya movimientos. Un día hábil en 0 puede ser un día que no se cargó en Chess."));
+  p.append(card);
+  // saldo con planta (envases), con lo previsto punteado
+  if (e.tipo !== "Pallet" && ENVM.belu && !ENVM.beluErr) {
+    const C = envCobertura(), B = ENVM.belu, hoy = isoDia(new Date());
+    if (C) { const desde = C.desde, fin = B.desp.filter(x => x.cuenta && x.env === cod).map(x => x.f).sort().pop() || hoy;
+      const ks = []; for (let k = desde; k <= (fin > hoy ? fin : hoy); k = sumarDias(k, 1)) ks.push(k);
+      const envD = {}, utiD = {};
+      for (const m of envMeses()) for (const [d, t, , c2, b, u2] of ENVM.meses[m].mov) if (t === "ENV.VACIOS" && c2 === cod) { const f = `${m}-${String(d).padStart(2, "0")}`; envD[f] = (envD[f] || 0) - envBu(e, b, u2); }
+      for (const x of B.desp) if (x.cuenta && x.env === cod) utiD[x.f] = (utiD[x.f] || 0) + x.uti;
+      let acc = 0; const sv = ks.map(k => (acc += (envD[k] || 0) - (utiD[k] || 0), acc));
+      const ver = ks.map((k, i) => i).filter(i => ks[i] >= sumarDias(hoy, -nD)), kk = ver.map(i => ks[i]), corte = kk.findIndex(k => k > hoy) - 1;
+      const tp = ver.map(i => `${fDiaL(ks[i])}${ks[i] > hoy ? " (previsto)" : ""}\nMandamos ${envFmt(envVal(e, envD[ks[i]] || 0))} · usaron ${envFmt(envVal(e, utiD[ks[i]] || 0))}\nSaldo en planta: ${envFmt(envVal(e, sv[i]))}`);
+      p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Saldo con planta · ${e.n}`, el("span", {class: "sub"}, ` · acumulado desde el ${fechaCorta(desde)} · punteado = despachos previstos`)),
+        envSvgLinea(kk, kk.map(k => DIA_L[dowIso(k)] + k.slice(8, 10)), ver.map(i => envVal(e, sv[i])), tp, v => envFmt(v), {color: "#8a63d2", corte: corte >= 0 ? corte : null}),
+        envSvgBarras(kk, kk.map(k => DIA_L[dowIso(k)] + k.slice(8, 10)), ver.map(i => envVal(e, envD[ks[i]] || 0)), ver.map(i => envVal(e, utiD[ks[i]] || 0)), tp, v => envFmt(v), {cPos: "#3b6fb6", cNeg: "#f0a63a"}),
+        envLey(["#8a63d2", "Saldo en planta (positivo = ya mandamos de más)"], ["#3b6fb6", "Mandamos (ENV.VACIOS)"], ["#f0a63a", "Usaron los despachos (planilla de Belén)"])));
+    }
+  }
+  // tabla día por día (todos los días, también los de 0)
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Detalle día por día · ${e.n}`, el("span", {class: "sub"}, ` · en ${u}`)),
+    tablaSimple(["Día", "Entró", "Salió", "Neto", "Stock al cierre", "Movimientos"], dias.slice().reverse().map(k => { const o = Dd.get(k), fd = [0, 6].includes(dowIso(k)), net = o.ent - o.sal;
+      return [el("span", {style: fd ? "color:#c0392b" : ""}, fDiaL(k)), o.ent ? envFmt(envVal(e, o.ent)) : "", o.sal ? envFmt(envVal(e, o.sal)) : "",
+        el("span", {style: net < 0 ? "color:#d64545" : net > 0 ? "color:#2fae6b" : "color:#8a94a3"}, net ? (net > 0 ? "+" : "") + envFmt(envVal(e, net)) : "0"), el("b", {}, envFmt(o.stock == null ? null : envVal(e, o.stock))),
+        Object.entries(o.t).map(([t, v]) => `${t} ${v > 0 ? "+" : ""}${envFmt(envVal(e, v))}`).join(" · ")]; }), 460)));
+  return p;
+}};
+// ---------- Deuda CHEP: evolución semana a semana y paletas que quedan en clientes (comodatos)
+const lunes = iso => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDia(d); };
+function cardDeudaSemanal(F) {
+  const ws = [...new Set(F.map(x => lunes(x.f)))].sort(), sem = new Map(ws.map(w => [w, {pos: 0, neg: 0, fr: 0, net: 0}]));
+  for (const x of F) { const o = sem.get(lunes(x.f)); o.net += x.bu; if (x.bu > 0) o.pos += x.bu; else o.neg -= x.bu; if (/^(FR|CMQ)/.test(x.cen)) o.fr += x.bu; }
+  let acc = 0; const sal = ws.map(w => (acc += sem.get(w).net, acc)), n = Math.min(ws.length, ST.dSem || 26), k0 = ws.length - n;
+  const kk = ws.slice(k0), S2 = sal.slice(k0), O = kk.map(w => sem.get(w)), lab = kk.map(w => w.slice(8, 10) + "/" + w.slice(5, 7));
+  const tips = kk.map((w, i) => `Semana del ${fechaCorta(w)}\nDeuda al cierre: ${fInt(S2[i])} paletas\nA favor: +${fInt(O[i].pos)} · en contra: −${fInt(O[i].neg)}\nDevueltas en FR/CMQ: ${fInt(O[i].fr)}`);
+  const ult = O[O.length - 1], prev4 = O.slice(-5, -1), prom = prev4.length ? prev4.reduce((s, o) => s + o.net, 0) / prev4.length : null;
+  return el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Deuda de paletas semana a semana", el("span", {class: "sub"}, " · PBI DS Paletas & Chapadur · pasá el mouse para ver el detalle")),
+    el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Ver"), seg([[13, "13 semanas"], [26, "26 semanas"], [52, "52 semanas"], [999, "Todo"]], ST.dSem || 26, v => ST.dSem = v)),
+    el("div", {class: "tiles"}, tile("Deuda hoy", fInt(S2[S2.length - 1]), "paletas (negativo = les debemos)", S2[S2.length - 1] < 0 ? "mm-rojo" : "mm-verde"),
+      tile("Última semana", (ult.net >= 0 ? "+" : "") + fInt(ult.net), `semana del ${fechaCorta(kk[kk.length - 1])}`, ult.net < 0 ? "mm-rojo" : "mm-verde"),
+      tile("Promedio de las 4 anteriores", prom == null ? "–" : (prom >= 0 ? "+" : "") + fInt(prom), prom == null ? "" : prom < 0 ? "la deuda crece" : "la deuda baja", prom != null && prom < 0 ? "mm-amar" : "")),
+    el("b", {}, "Deuda acumulada"), envSvgLinea(kk, lab, S2, tips, v => fInt(v), {color: "#c0392b", finde: false}),
+    el("b", {style: "display:block;margin-top:8px"}, "Movimientos de la semana"), envSvgBarras(kk, lab, O.map(o => o.pos), O.map(o => o.neg), tips, v => fInt(v), {finde: false}),
+    envLey(["#c0392b", "Deuda acumulada"], ["#2fae6b", "A favor (devoluciones en FR / CMQ, ingresos)"], ["#d96565", "En contra (paletas que nos llegan con el producto)"]));
+}
+function cardComodatosClientes() {
+  const sup = ST.cSup !== false, ms = envMeses().slice(-(ST.cMeses || 6)), com = comodatosChess().filter(x => ms.includes(x.f.slice(0, 7)) && (!sup || esSuper(x)));
+  const g = new Map();
+  for (const x of com) { const k = x.cli || "(sin dato del cliente)", o = g.get(k) || {cli: k, can: x.jer || x.can || "", m: {}, tot: 0, n: 0, ult: ""}; o.m[x.f.slice(0, 7)] = (o.m[x.f.slice(0, 7)] || 0) + x.bu; o.tot += x.bu; o.n++; if (x.f > o.ult) o.ult = x.f; g.set(k, o); }
+  const filas = [...g.values()].sort((a, b) => b.tot - a.tot), totM = ms.map(m => com.filter(x => x.f.startsWith(m)).reduce((s, x) => s + x.bu, 0));
+  const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Paletas que quedan en clientes (comodatos de Chess)", el("span", {class: "sub"}, ` · ${txtMeses(ms, envMeses())}`)),
+    el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Clientes"), seg([["s", "Supermercados e híper"], ["t", "Todos"]], sup ? "s" : "t", v => ST.cSup = v === "s"),
+      el("b", {class: "lb"}, "Meses"), seg([[3, "3"], [6, "6"], [12, "12"]], ST.cMeses || 6, v => ST.cMeses = v)),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Las paletas que se dejan en supermercados no se recuperan (pasan a ser de Quilmes). Esta tabla sirve para controlar el trabajo: que cada entrega tenga su comodato en Chess, qué cliente se lleva más y si algún mes se cortó la carga (un cliente que siempre recibe y un mes aparece en 0)."));
+  card.append(envSvgBarras(ms, ms.map(m => mesTxt(m)), totM, ms.map(() => 0), ms.map((m, i) => `${mesTxtLargo(m)}: ${fInt(totM[i])} paletas en comodato`), v => fInt(v), {alto: 110, cPos: "#3b6fb6", finde: false}));
+  card.append(filas.length ? tablaSimple(["Cliente", "Canal", ...ms.map(m => mesTxt(m)), "Total", "Comodatos", "Último"], filas.map(o => [el("b", {}, o.cli), o.can,
+    ...ms.map(m => o.m[m] ? fInt(o.m[m]) : el("span", {style: "color:#c0392b"}, "0")), el("b", {}, fInt(o.tot)), nf0.format(o.n), fDiaL(o.ult)]), 420) : el("div", {class: "nota"}, "Sin comodatos de paletas en el período."));
+  return card;
+}
+// ---------- página: 3.3 Gestión de Activos (DPO) — requisitos, DS de envases, RACI, clasificación, SOPs y plan de acción
+const A33 = {cfg: null, listo: false};
+const A33_BASE = {sop: {link: "", fecha: ""}, censo: {link: "", fecha: ""}, residuos: {link: "", fecha: ""}, chatarra: {link: "", fecha: "", cert: ""},
+  objetivos: {publicado: false, meta: 2}, raci: [], clas: [], acciones: []};
+const a33Cfg = () => { const c = A33.cfg || {}; return {...A33_BASE, ...c, sop: {...A33_BASE.sop, ...(c.sop || {})}, censo: {...A33_BASE.censo, ...(c.censo || {})}, residuos: {...A33_BASE.residuos, ...(c.residuos || {})},
+  chatarra: {...A33_BASE.chatarra, ...(c.chatarra || {})}, objetivos: {...A33_BASE.objetivos, ...(c.objetivos || {})}}; };
+async function cargarA33Cfg() {
+  if (A33.listo || LOCAL()) { A33.listo = true; return; }
+  try { A33.cfg = (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, "a33_cfg"))).data() || null; } catch (e) { A33.cfg = null; }
+  A33.listo = true; refrescar();
+}
+async function a33Guardar(datos, aviso) {
+  if (!D.esAdmin) return;
+  const c = {...a33Cfg(), ...datos};
+  if (await guardarCfg("a33_cfg", c, aviso || "Guardado: ya lo ven todos.")) { A33.cfg = c; refrescar(); }
+}
+const A33_RACI = [
+  {act: "Descarga del retorno de ruta y conteo de vacíos por camión", r: "Operario de playa", a: "Supervisor de depósito", c: "Chofer", i: "Administración"},
+  {act: "Registro de la descarga en Chess (DESCARGA) y control enviados vs recibidos del PDV", r: "Administrativo de depósito", a: "Supervisor de depósito", c: "Operario de playa", i: "Ventas"},
+  {act: "Clasificación de envases: sanos / rotos / chatarra", r: "Clasificador", a: "Supervisor de depósito", c: "", i: "Belén (abastecimiento)"},
+  {act: "Armado de pallets de vacíos y paletas CHEP", r: "Autoelevadorista", a: "Supervisor de depósito", c: "", i: ""},
+  {act: "Programación del envío de vacíos a planta según despachos", r: "Belén (abastecimiento)", a: "Supervisor de procesos", c: "Planta / CMQ", i: "Supervisor de depósito"},
+  {act: "Emisión del ENV.VACIOS en Chess y carga del camión", r: "Administrativo de depósito", a: "Supervisor de depósito", c: "Transporte", i: "Belén (abastecimiento)"},
+  {act: "Seguimiento del DS de envases y deuda CHEP con cervecería", r: "Supervisor de procesos", a: "Gerencia de operaciones", c: "Planta / CMQ", i: "Equipo de depósito"},
+  {act: "Disposición de chatarra y certificado", r: "Supervisor de depósito", a: "Gerencia de operaciones", c: "Proveedor de disposición", i: "Administración"}];
+PAGINAS.env_33 = {t: "3.3 Gestión de Activos", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando…");
+  if (!A33.listo) { cargarA33Cfg(); return el("div", {class: "card"}, "Cargando…"); }
+  cargarBelu();
+  const c = a33Cfg(), ed = D.esAdmin, hoy = isoDia(new Date());
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Qué pide el 3.3"), el("div", {class: "ayuda-g"},
+    el("div", {}, el("b", {}, "Requisitos"), el("div", {}, "R3.3.1 (llave) SOP de Retorno de Ruta con la recepción de activos · R3.3.2 (llave) envases devueltos a planta siempre que se pueda, censo de envases y seguimiento del DS de envases con cervecería · R3.3.3 resultados de clasificación (% descarte y % clasificado) por empleado · R3.3.4 objetivos de clasificación visibles y entendidos · R3.3.5 SOP de disposición de residuos · R3.3.6 eliminación de chatarra según el estándar, con certificados · R3.3.7 plan de acción para bajar el DS de envases.")),
+    el("div", {}, el("b", {}, "Puntaje"), el("div", {}, "5 = todo · 3 = R3.3.1 y R3.3.2 y faltan uno o dos · 1 = faltan tres · 0 = sin R3.3.1 o R3.3.2, o faltan cuatro o más. Autoevaluación DPO 2027: 1 / 5 (responsable: Belén Cerati).")),
+    el("div", {}, el("b", {}, "DS de envases"), el("div", {}, "Diferencia entre lo que mandó la cervecería (envases que vienen con los despachos) y lo que volvió (vacíos que mandamos). Acá sale del cruce con planta: ENV.VACIOS de Chess contra los despachos de la planilla de Belén.")))));
+  const C = envCobertura(), clas30 = (c.clas || []).filter(x => t61Dias(x.fecha) <= 31), opsC = new Set(clas30.map(x => norm(x.operario)));
+  const ac4 = (c.acciones || []).filter(a => t61Dias(a.fecha) <= 123);
+  const req = [
+    ["R3.3.1", "SOP de Retorno de Ruta (recepción de activos)", !!c.sop.link && t61Dias(c.sop.fecha) <= 366, c.sop.link ? `Actualizado el ${fechaCorta(c.sop.fecha)}${t61Dias(c.sop.fecha) > 366 ? " (más de 12 meses: actualizarlo)" : ""}.` : "Cargá el link y la fecha del SOP (abajo)."],
+    ["R3.3.2", "Censo de envases y seguimiento del DS con cervecería", !!C && !!c.censo.fecha && t61Dias(c.censo.fecha) <= 366,
+      `${C ? `DS de envases seguido en el tablero (cruce con planta desde el ${fechaCorta(C.desde)})` : "Falta la planilla de Belén para el DS"} · ${c.censo.fecha ? `último censo ${fechaCorta(c.censo.fecha)}` : "cargá la fecha del último censo de envases"}.`],
+    ["R3.3.3", "% descarte y % clasificado por empleado", clas30.length > 0, clas30.length ? `${clas30.length} registros de clasificación en el último mes, ${opsC.size} ${opsC.size === 1 ? "empleado" : "empleados"}.` : "Cargá los resultados de clasificación por empleado (abajo)."],
+    ["R3.3.4", "Objetivos de clasificación visibles para todos", !!c.objetivos.publicado, c.objetivos.publicado ? `Publicado · meta de descarte ≤ ${nf1.format(c.objetivos.meta)}%.` : "Marcá cuando los objetivos estén publicados en el depósito (se valida en el recorrido)."],
+    ["R3.3.5", "SOP de disposición de residuos", !!c.residuos.link && t61Dias(c.residuos.fecha) <= 366, c.residuos.link ? `Actualizado el ${fechaCorta(c.residuos.fecha)}.` : "Cargá el link y la fecha."],
+    ["R3.3.6", "Eliminación de chatarra con certificado", !!c.chatarra.link && !!c.chatarra.cert && t61Dias(c.chatarra.cert) <= 366, c.chatarra.link ? `Procedimiento cargado · ${c.chatarra.cert ? "último certificado " + fechaCorta(c.chatarra.cert) : "falta la fecha del último certificado"}.` : "Cargá el procedimiento y el último certificado de disposición final."],
+    ["R3.3.7", "Plan de acción para bajar el DS de envases", ac4.length > 0, ac4.length ? `${ac4.length} acciones en los últimos 4 meses.` : "Cargá al menos una acción (abajo)."]];
+  const llaves = req[0][2] && req[1][2], faltan = req.slice(2).filter(x => !x[2]).length, punt = !llaves ? 0 : faltan === 0 ? 5 : faltan <= 2 ? 3 : faltan === 3 ? 1 : 0;
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Requisitos DPO 3.3 · Gestión de Activos"),
+      el("span", {style: `padding:2px 10px;border-radius:10px;font-weight:800;color:#fff;background:${punt >= 5 ? T1_COL.ok : punt >= 3 ? T1_COL.tard : T1_COL.mal}`}, `Puntaje estimado: ${punt} / 5`),
+      el("span", {class: "nota", style: "margin:0"}, "Autoevaluación DPO 2027: 1 / 5")),
+    el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, ok, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
+      el("span", {style: `font-weight:800;color:${ok ? T1_COL.ok : T1_COL.mal};min-width:18px`}, ok ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
+  // DS de envases + activos ociosos
+  const S = envSaldos(), ms = envMeses(), mU = ms[ms.length - 1], ultEnv = {};
+  for (const m of ms) for (const [d, t, , cod] of ENVM.meses[m].mov) if (t === "ENV.VACIOS") { const f = `${m}-${String(d).padStart(2, "0")}`; if (!ultEnv[cod] || f > ultEnv[cod]) ultEnv[cod] = f; }
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "DS de envases y activos ociosos (R3.3.2)", el("span", {class: "sub"}, " · en pallets")),
+    !C ? el("div", {class: "nota"}, ENVM.beluErr ? "No pude leer la planilla de Belén." : "Leyendo la planilla de Belén…") :
+    tablaSimple(["Envase", "Vinieron con despachos", "Mandamos a planta", "DS (mandamos − vinieron)", "Stock en depósito", "Último envío a planta", "Días sin mandar"], C.filas.map(x => { const dd = ultEnv[x.e.cod] ? Math.floor(t61Dias(ultEnv[x.e.cod])) : null;
+      return [el("b", {}, x.e.n), nf1.format(x.uti / x.e.bxp), nf1.format(x.env / x.e.bxp), el("b", {style: x.saldo < 0 ? "color:#d64545" : "color:#2f8f4e"}, nf1.format(x.saldo / x.e.bxp)),
+        x.stock == null ? "–" : nf1.format(x.stock / x.e.bxp), ultEnv[x.e.cod] ? fDiaL(ultEnv[x.e.cod]) : "–", dd == null ? "–" : el("span", {style: dd > 7 ? "color:#c0392b;font-weight:700" : ""}, nf0.format(dd))]; }), 300),
+    C ? el("div", {class: "nota"}, `Desde el ${fechaCorta(C.desde)}. DS negativo = vinieron más envases de los que devolvimos (le debemos a planta). Días sin mandar > 7 con stock en depósito = activos ociosos: el Handbook pide mandarlos a planta siempre que se pueda.`) : null));
+  // RACI
+  const raci = c.raci || [];
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {style: "margin:0 0 4px"}, "RACI del Retorno de Ruta y envío de vacíos a planta"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "R = lo hace · A = responde por el resultado (uno solo) · C = se le consulta · I = se le informa. Lo pide la guía del 3.3."),
+    !raci.length && ed ? el("button", {class: "btn", onclick: () => a33Guardar({raci: A33_RACI}, "RACI sugerida cargada: editala con los nombres reales.")}, "Cargar una RACI sugerida para editar") : null,
+    t61Lista(raci, [["act", "Actividad", "txt", 260], ["r", "R", "txt", 130], ["a", "A", "txt", 130], ["c", "C", "opc", 120], ["i", "I", "opc", 120]], l => a33Guardar({raci: l}, "RACI guardada."), "Todavía no hay RACI cargada.")));
+  // clasificación por empleado
+  const porOp = new Map(); for (const x of clas30) { const o = porOp.get(x.operario) || {op: x.operario, cl: 0, de: 0}; o.cl += +x.clasif || 0; o.de += +x.desc || 0; porOp.set(x.operario, o); }
+  const meta = c.objetivos.meta, iMeta = el("input", {class: "inp", type: "number", step: "0.1", value: meta, style: "width:70px;min-width:0"}), cPub = el("input", {type: "checkbox"}); cPub.checked = c.objetivos.publicado; [iMeta, cPub].forEach(i => i.disabled = !ed);
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {style: "margin:0 0 4px"}, "Resultados de clasificación por empleado (R3.3.3 y R3.3.4)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Cada turno de clasificación: cuántos envases clasificó cada uno y cuántos descartó (rotos / chatarra). % descarte = descartados ÷ clasificados."),
+    porOp.size ? tablaSimple(["Empleado (último mes)", "Clasificados", "Descartados", "% descarte", "Estado"], [...porOp.values()].sort((a, b) => b.cl - a.cl).map(o => { const pc = o.cl ? o.de / o.cl * 100 : null;
+      return [el("b", {}, o.op), nf0.format(o.cl), nf0.format(o.de), pc == null ? "–" : nf1.format(pc) + "%", pc == null ? "" : el("b", {style: `color:${pc <= meta ? T1_COL.ok : T1_COL.mal}`}, pc <= meta ? "En meta" : "Fuera de meta")]; }), 240) : null,
+    t61Lista((c.clas || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), [["fecha", "Fecha", "fecha"], ["operario", "Empleado", "txt", 140], ["env", "Envase", "sel", ENVS.filter(x => x.tipo !== "Pallet").map(x => x.n).concat(["CHEP", "Varios"])],
+      ["clasif", "Clasificados", "num"], ["desc", "Descartados", "num"], ["obs", "Observación", "opc", 180]], l => a33Guardar({clas: l}, "Clasificación guardada."), "Todavía no hay registros de clasificación."),
+    el("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:8px"}, el("label", {}, "Meta de descarte ≤ ", iMeta, " %"), el("label", {}, cPub, " Los objetivos y resultados están publicados en el depósito"),
+      ed ? el("button", {class: "btn prim", style: "margin:0", onclick: () => a33Guardar({objetivos: {meta: parseNum(iMeta.value) || 0, publicado: cPub.checked}})}, "Guardar") : null)));
+  // documentos
+  const doc = (k, t, extra) => { const o = c[k], iL = el("input", {class: "inp", value: o.link, placeholder: "Link (Drive)", style: "min-width:260px"}), iF = el("input", {class: "inp", type: "date", value: o.fecha, style: "width:150px"});
+    const iC = extra ? el("input", {class: "inp", type: "date", value: o.cert || "", style: "width:150px"}) : null; [iL, iF, iC].filter(Boolean).forEach(i => i.disabled = !ed);
+    return el("div", {style: "display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px"}, el("b", {style: "min-width:230px"}, t), iL, el("label", {}, "Fecha ", iF), iC ? el("label", {}, "Último certificado ", iC) : null,
+      o.link ? el("a", {href: o.link, target: "_blank", rel: "noopener"}, "Abrir") : null,
+      ed ? el("button", {class: "btn", style: "margin:0", onclick: () => a33Guardar({[k]: {link: iL.value.trim(), fecha: iF.value, ...(iC ? {cert: iC.value} : {})}})}, "Guardar") : null); };
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {style: "margin:0 0 4px"}, "Documentos (R3.3.1, R3.3.2, R3.3.5 y R3.3.6)"),
+    doc("sop", "SOP de Retorno de Ruta"), doc("censo", "Último censo de envases"), doc("residuos", "SOP de disposición de residuos"), doc("chatarra", "Procedimiento de chatarra", true),
+    el("div", {class: "nota", style: "margin-top:6px"}, "El SOP de Retorno de Ruta tiene que incluir el control de envases enviados vs recibidos del PDV (vales, comodatos, envases facturados) y la clasificación de envases en mal estado.")));
+  // plan de acción
+  const est = {pend: ["Pendiente", "#e08a00"], curso: ["En curso", "#3b6fb6"], ok: ["Hecha", "#2fae6b"]}, ac = c.acciones || [];
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {style: "margin:0 0 4px"}, "Plan de acción (3.3 · R3.3.7)"),
+    ac.length ? tablaSimple(["Fecha", "Tema", "Problema", "Acción", "Responsable", "Vence", "Estado", ""], ac.map((a, i) => [fechaCorta(a.fecha), a.req, a.prob, a.acc, a.resp || "", a.venc ? fechaCorta(a.venc) : "",
+      ed ? (s => { s.value = a.est || "pend"; return s; })(el("select", {class: "inp", style: "min-width:0", onchange: e => { const l = ac.slice(); l[i] = {...a, est: e.target.value}; a33Guardar({acciones: l}); }}, ...Object.entries(est).map(([k, [t]]) => el("option", {value: k}, t))))
+        : el("b", {style: `color:${est[a.est || "pend"][1]}`}, est[a.est || "pend"][0]),
+      ed ? el("button", {class: "btn", style: "margin:0;padding:2px 8px", onclick: () => { if (confirm("¿Borrar esta acción?")) a33Guardar({acciones: ac.filter((_, j) => j !== i)}); }}, "✕") : ""]), 300) : null,
+    t61Lista([], [["fecha", "Fecha", "fecha"], ["req", "Tema", "sel", ["DS de envases", "Deuda CHEP", "Stock de envases en Chess", "Clasificación", "Chatarra / residuos", "SOP / RACI"]],
+      ["prob", "Problema", "txt", 220], ["acc", "Acción", "txt", 220], ["resp", "Responsable", "txt", 120], ["venc", "Vence", "fecha"]],
+      l => a33Guardar({acciones: [...ac, ...l.map(x => ({...x, est: "pend"}))]}, "Acción guardada."), ac.length ? "" : "Todavía no hay acciones cargadas.")));
   return p;
 }};
 // ---------- Deuda de paletas con Quilmes (PBI "DS Paletas & Chapadur") y cruce FR ↔ comodatos de Chess
@@ -3103,6 +3394,8 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
     tile(`Deuda al ${fechaCorta(hasta)}`, fInt(saldoTot), "suma de todos los movimientos del PBI (toda la historia)", saldoTot < 0 ? "mm-rojo" : "mm-verde"),
     tile(`Control al ${fechaCorta(D0.fecha)}`, fInt(alCorte), ctrl ? `✅ coincide con la deuda de cierre (${fInt(D0.saldo)})` : `⚠ la deuda de cierre cargada es ${fInt(D0.saldo)}: revisar`, ctrl ? "mm-verde" : "mm-amar"),
     tile(`Movimientos después del ${fechaCorta(D0.fecha)}`, (mvPost >= 0 ? "+" : "") + fInt(mvPost), Object.entries(cenPost).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${fInt(v)}`).join(" · ") || "sin movimientos todavía")));
+  if (F.length) p.append(cardDeudaSemanal(F));
+  if (envMeses().length) p.append(cardComodatosClientes());
   if (F.length) p.append(cardChessVsDS(F));
   if (F.length) p.append(cardAjusteCHEP(F));
   // ---- cruce FR ↔ Chess
@@ -3132,7 +3425,7 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
   const dias = [...new Set([...A.map(x => x.f), ...B.map(x => x.f)])].sort(); let acc = 0;
   card.append(el("div", {class: "tw", style: "max-height:420px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Fecha", "FR (PBI)", "Chess", "Diferencia", "Acumulado"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
     el("tbody", {}, ...dias.map(d => { const a = A.filter(x => x.f === d).reduce((s, x) => s + x.bu, 0), b = B.filter(x => x.f === d).reduce((s, x) => s + x.bu, 0); acc += a - b;
-      return el("tr", {}, el("td", {style: "text-align:left"}, fechaCorta(d)), el("td", {class: "num"}, a ? fInt(a) : ""), el("td", {class: "num"}, b ? fInt(b) : ""),
+      return el("tr", {}, el("td", {style: "text-align:left"}, fDiaL(d)), el("td", {class: "num"}, a ? fInt(a) : ""), el("td", {class: "num"}, b ? fInt(b) : ""),
         el("td", {class: "num", style: a - b ? "color:#d64545" : ""}, a - b ? fInt(a - b) : "✓"), el("td", {class: "num"}, el("b", {}, fInt(acc)))); })))));
   p.append(card);
   // sin pareja
@@ -6027,7 +6320,7 @@ PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
     el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`, target: "_blank"}, "Abastecimiento 2026")));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_cruce", "env_deuda", "env_mov"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_dia", "env_cruce", "env_deuda", "env_33"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
