@@ -2977,8 +2977,8 @@ function envCobertura() {
   const filas = ENVS.filter(e => e.tipo !== "Pallet").map(e => { const de = cu.filter(x => x.env === e.cod), sum = fn => de.filter(fn).reduce((s, x) => s + x.uti, 0);
     const uti = sum(x => x.f <= hoy), prev = sum(x => x.f > hoy), prev7 = sum(x => x.f > hoy && x.f <= h7), uti30 = sum(x => x.f > h30 && x.f <= hoy);
     const env = envios[e.cod] || 0, saldo = env - uti, stock = S[mU]?.[e.cod]?.fin ?? null, nec = Math.max(0, prev - saldo), cons = uti30 / 30;
-    const cob = cons > 0 && stock != null ? (Math.max(0, stock) + saldo) / cons : null, alc = stock != null && stock >= nec;
-    const niv = !alc ? 0 : cob != null && cob < 7 ? 1 : 2;
+    const cob = cons > 0 && stock != null ? (Math.max(0, stock) + saldo) / cons : null, alc = nec <= 0 || (stock != null && stock >= nec);
+    const niv = stock != null && stock < 0 ? 3 : !alc ? 0 : cob != null && cob < 7 ? 1 : 2;   // 3 = stock negativo en Chess: no se puede saber
     return {e, env, uti, prev, prev7, saldo, stock, nec, cons, cob, alc, niv, hay: de.length > 0 || env > 0}; }).filter(x => x.hay);
   return {desde, filas, act: B.act};
 }
@@ -2988,10 +2988,12 @@ function envCoberturaCard() {
   if (!ENVM.belu) { card.append(el("div", {class: "nota"}, "Leyendo la planilla de Belén…")); return card; }
   if (ENVM.beluErr) { card.append(el("div", {class: "aviso-box amar"}, "No pude leer la planilla de Belén: " + ENVM.beluErr)); return card; }
   const C = envCobertura(); if (!C) { card.append(el("div", {class: "nota"}, "Todavía no hay despachos en la planilla de Belén.")); return card; }
-  const col = ["#c0392b", "#d68400", "#2f8f4e"], txt = ["No alcanza", "Justo (menos de 7 días)", "Alcanza"];
+  const col = ["#c0392b", "#d68400", "#2f8f4e", "#8a94a3"], txt = ["No alcanza", "Justo (menos de 7 días)", "Alcanza", "Stock negativo en Chess: revisar"];
   const rojo = C.filas.filter(x => x.niv === 0), am = C.filas.filter(x => x.niv === 1);
   card.append(el("div", {class: "aviso-box " + (rojo.length ? "rojo" : am.length ? "amar" : ""), style: "margin:4px 0 8px"}, rojo.length ? `🔴 No alcanza el vacío de ${rojo.map(x => x.e.n).join(", ")} para los despachos previstos: hay que conseguir o mandar ${rojo.map(x => `${x.e.n} ${envFmt(envVal(x.e, x.nec - x.stock))}`).join(" · ")} ${(ST.envU || "bu") === "pal" ? "pallets" : "bultos"} más.`
-    : am.length ? `🟡 Alcanza para lo previsto, pero ${am.map(x => x.e.n).join(", ")} cubre menos de 7 días de despachos.` : "🟢 Con el vacío en depósito y lo que ya está en planta alcanza para los despachos previstos."));
+    : am.length ? `🟡 Alcanza para lo previsto, pero ${am.map(x => x.e.n).join(", ")} cubre menos de 7 días de despachos.` : "🟢 Con el vacío en depósito y lo que ya está en planta alcanza para los despachos previstos.",
+    C.filas.some(x => x.niv === 3) ? ` ⚪ ${C.filas.filter(x => x.niv === 3).map(x => x.e.n).join(", ")}: el stock de Chess da negativo, así que no se puede calcular si alcanza (ver Calidad del dato en Stock y movimientos).` : "",
+    C.filas.some(x => x.prev) ? "" : " Hoy la planilla de Belén no tiene despachos con fecha futura cargados."));
   card.append(tablaSimple(["Envase", "Stock en depósito", "Saldo en planta", "Despachos previstos", "Próximos 7 días", "Hay que mandar", "Consumo por día (30 d)", "Días de cobertura", "Estado"],
     C.filas.map(x => [el("b", {}, x.e.n), envFmt(x.stock == null ? null : envVal(x.e, x.stock)), el("span", {style: x.saldo < 0 ? "color:#d64545" : ""}, envFmt(envVal(x.e, x.saldo))),
       x.prev ? envFmt(envVal(x.e, x.prev)) : "", x.prev7 ? envFmt(envVal(x.e, x.prev7)) : "", x.nec ? el("b", {}, envFmt(envVal(x.e, x.nec))) : "–",
@@ -3006,7 +3008,7 @@ function envCalidadCard() {
   const filas = ENVS.map(e => { const fin = S[mU]?.[e.cod]?.fin, ini0 = S[m0]?.[e.cod]?.ini, mv = todos.filter(x => x.cod === e.cod), prob = [];
     const aj = mv.filter(x => /FALTANTE|SOBRANTE/.test(tipoBase(x.t))).sort((a, b) => b.f.localeCompare(a.f))[0];
     if (fin != null && fin < 0) prob.push("stock negativo");
-    if (fin != null && fin / e.bxp > 3000) prob.push(`fuera de escala (${nf0.format(fin / e.bxp)} pallets)`);
+    if (fin != null && e.tipo !== "Pallet" && fin / e.bxp > 3000) prob.push(`fuera de escala (${nf0.format(fin / e.bxp)} pallets)`);
     if (fin != null && e.ub > 1 && Math.abs(fin - Math.round(fin)) > 1e-6) prob.push(`${nf0.format(Math.round((fin - Math.floor(fin)) * e.ub))} botellas sueltas`);
     if (!aj || t61Dias(aj.f) > 40) prob.push(aj ? `sin ajuste de inventario desde el ${fechaCorta(aj.f)}` : "nunca tuvo ajuste de inventario (¿se cuenta?)");
     const grandes = mv.slice().sort((a, b) => Math.abs(b.bu) - Math.abs(a.bu)).slice(0, 5);
