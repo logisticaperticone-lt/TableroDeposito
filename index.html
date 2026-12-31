@@ -2917,13 +2917,13 @@ const envEsc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
 const isoDia = d => d.toLocaleDateString("sv-SE");
 const sumarDias = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDia(d); };
 // gráfico de línea (con tramo punteado después de "corte") y gráfico de barras con signo, mismos ejes x
-function envSvgLinea(keys, lab, vals, tips, fmt, {alto = 170, color = "#3b6fb6", corte = null, finde = true} = {}) {
+function envSvgLinea(keys, lab, vals, tips, fmt, {alto = 170, color = "#3b6fb6", corte = null, finde = true, full = false} = {}) {
   const n = keys.length, vs = vals.filter(v => v != null && isFinite(v));
   if (!n || !vs.length) return el("div", {class: "nota"}, "Sin datos para graficar.");
-  const W = Math.max(560, n * 18), L = 58, H = alto, top = 10, bot = 22, aw = (W - L) / n;
+  const W = full ? 1100 : Math.max(560, n * 18), L = 58, H = alto, top = 10, bot = 22, aw = (W - L) / n;
   let lo = Math.min(...vs), hi = Math.max(...vs); if (lo === hi) { lo -= 1; hi += 1; } const pd = (hi - lo) * .08; lo -= pd; hi += pd;
   const y = v => top + (hi - v) / (hi - lo) * (H - top - bot), x = i => L + aw * i + aw / 2, step = Math.ceil(n / 32);
-  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block">`];
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="${full ? "" : `max-width:${W}px;`}display:block">`];
   for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; s.push(`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#eef1f5"/><text x="${L - 4}" y="${y(v) + 3}" font-size="10" text-anchor="end" fill="#8a94a3">${envEsc(fmt(v))}</text>`); }
   if (lo < 0 && hi > 0) s.push(`<line x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#9aa3af" stroke-dasharray="3 3"/>`);
   let d = "", dd = "";
@@ -2938,12 +2938,12 @@ function envSvgLinea(keys, lab, vals, tips, fmt, {alto = 170, color = "#3b6fb6",
   s.push(`<line x1="${L}" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#d0d5dd"/></svg>`);
   return el("div", {html: s.join("")});
 }
-function envSvgBarras(keys, lab, pos, neg, tips, fmt, {alto = 130, cPos = "#2fae6b", cNeg = "#d96565", finde = true} = {}) {
+function envSvgBarras(keys, lab, pos, neg, tips, fmt, {alto = 130, cPos = "#2fae6b", cNeg = "#d96565", finde = true, full = false} = {}) {
   const n = keys.length; if (!n) return el("div", {class: "nota"}, "Sin datos para graficar.");
-  const W = Math.max(560, n * 18), L = 58, H = alto, top = 8, bot = 22, aw = (W - L) / n, bw = Math.max(2, Math.min(16, aw - 3));
+  const W = full ? 1100 : Math.max(560, n * 18), L = 58, H = alto, top = 8, bot = 22, aw = (W - L) / n, bw = Math.max(2, Math.min(16, aw - 3));
   const mx = Math.max(1e-9, ...pos, ...neg), mid = top + (H - top - bot) * (Math.max(...pos) > 0 && Math.max(...neg) > 0 ? .5 : Math.max(...neg) > 0 ? 0 : 1);
   const esc2 = (H - top - bot) * (Math.max(...pos) > 0 && Math.max(...neg) > 0 ? .5 : 1), step = Math.ceil(n / 32);
-  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block">`];
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="${full ? "" : `max-width:${W}px;`}display:block">`];
   s.push(`<text x="${L - 4}" y="${top + 8}" font-size="10" text-anchor="end" fill="#8a94a3">${envEsc(fmt(mx))}</text>`);
   keys.forEach((k, i) => { const x0 = L + aw * i + (aw - bw) / 2, hp = pos[i] / mx * esc2, hn = neg[i] / mx * esc2;
     if (hp > 0) s.push(`<rect x="${x0}" y="${mid - hp}" width="${bw}" height="${Math.max(1, hp)}" rx="2" fill="${cPos}"/>`);
@@ -2951,6 +2951,19 @@ function envSvgBarras(keys, lab, pos, neg, tips, fmt, {alto = 130, cPos = "#2fae
     s.push(`<rect x="${L + aw * i}" y="${top}" width="${aw}" height="${H - top - bot}" fill="transparent"><title>${envEsc(tips[i])}</title></rect>`);
     if (!(i % step)) { const fd = finde && k.length === 10 && [0, 6].includes(dowIso(k)); s.push(`<text x="${L + aw * i + aw / 2}" y="${H - 7}" font-size="9" text-anchor="middle" fill="${fd ? "#c0392b" : "#5b6472"}">${envEsc(lab[i])}</text>`); } });
   s.push(`<line x1="${L}" x2="${W}" y1="${mid}" y2="${mid}" stroke="#d0d5dd"/></svg>`);
+  return el("div", {html: s.join("")});
+}
+function envSvgGrupos(keys, lab, series, tips, fmt, {alto = 150, full = true} = {}) {
+  const n = keys.length; if (!n) return el("div", {class: "nota"}, "Sin datos para graficar.");
+  const W = full ? 1100 : Math.max(560, n * 40), L = 58, H = alto, top = 16, bot = 22, aw = (W - L) / n, k = series.length, bw = Math.max(3, Math.min(34, (aw - 10) / k));
+  const mx = Math.max(1e-9, ...series.flatMap(([v]) => v.map(x => x || 0))), y = v => top + (1 - v / mx) * (H - top - bot);
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="${full ? "" : `max-width:${W}px;`}display:block">`];
+  for (let j = 0; j <= 2; j++) { const v = mx * j / 2; s.push(`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#eef1f5"/><text x="${L - 4}" y="${y(v) + 3}" font-size="10" text-anchor="end" fill="#8a94a3">${envEsc(fmt(v))}</text>`); }
+  keys.forEach((kk, i) => { const x0 = L + aw * i + (aw - bw * k) / 2;
+    series.forEach(([v, c], j) => { const val = v[i] || 0; if (val > 0) { const yy = y(val); s.push(`<rect x="${x0 + bw * j}" y="${yy}" width="${bw - 2}" height="${Math.max(1, H - bot - yy)}" rx="3" fill="${c}"/><text x="${x0 + bw * j + (bw - 2) / 2}" y="${yy - 3}" font-size="9" text-anchor="middle" fill="#5b6472">${envEsc(fmt(val))}</text>`); } });
+    s.push(`<rect x="${L + aw * i}" y="${top}" width="${aw}" height="${H - top - bot}" fill="transparent"><title>${envEsc(tips[i])}</title></rect>`);
+    s.push(`<text x="${L + aw * i + aw / 2}" y="${H - 7}" font-size="10" text-anchor="middle" fill="#5b6472">${envEsc(lab[i])}</text>`); });
+  s.push(`<line x1="${L}" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#d0d5dd"/></svg>`);
   return el("div", {html: s.join("")});
 }
 const envLey = (...it) => el("div", {class: "mm-ley"}, ...it.map(([c, t, dash]) => el("span", {}, el("span", {class: "mm-dot", style: `background:${c};${dash ? "opacity:.5" : ""}`}), t)));
@@ -3086,8 +3099,8 @@ function cardDeudaSemanal(F) {
     el("div", {class: "tiles"}, tile("Deuda hoy", fInt(S2[S2.length - 1]), "paletas (negativo = les debemos)", S2[S2.length - 1] < 0 ? "mm-rojo" : "mm-verde"),
       tile("Última semana", (ult.net >= 0 ? "+" : "") + fInt(ult.net), `semana del ${fechaCorta(kk[kk.length - 1])}`, ult.net < 0 ? "mm-rojo" : "mm-verde"),
       tile("Promedio de las 4 anteriores", prom == null ? "–" : (prom >= 0 ? "+" : "") + fInt(prom), prom == null ? "" : prom < 0 ? "la deuda crece" : "la deuda baja", prom != null && prom < 0 ? "mm-amar" : "")),
-    el("b", {}, "Deuda acumulada"), envSvgLinea(kk, lab, S2, tips, v => fInt(v), {color: "#c0392b", finde: false}),
-    el("b", {style: "display:block;margin-top:8px"}, "Movimientos de la semana"), envSvgBarras(kk, lab, O.map(o => o.pos), O.map(o => o.neg), tips, v => fInt(v), {finde: false}),
+    el("b", {}, "Deuda acumulada"), envSvgLinea(kk, lab, S2, tips, v => fInt(v), {color: "#c0392b", finde: false, full: true}),
+    el("b", {style: "display:block;margin-top:8px"}, "Movimientos de la semana"), envSvgBarras(kk, lab, O.map(o => o.pos), O.map(o => o.neg), tips, v => fInt(v), {finde: false, full: true}),
     envLey(["#c0392b", "Deuda acumulada"], ["#2fae6b", "A favor (devoluciones en FR / CMQ, ingresos)"], ["#d96565", "En contra (paletas que nos llegan con el producto)"]));
 }
 function cardComodatosClientes(F = []) {
@@ -3100,11 +3113,13 @@ function cardComodatosClientes(F = []) {
       el("b", {class: "lb"}, "Meses"), seg([[3, "3"], [6, "6"], [12, "12"]], ST.cMeses || 6, v => ST.cMeses = v),
       el("b", {class: "lb"}, "FR"), seg([["FR", "FR"], ["FR+CMQ", "FR + CMQ"]], ST.dCen || "FR", v => ST.dCen = v)),
     el("div", {class: "nota", style: "margin:0 0 6px"}, "Las paletas que se dejan en supermercados no se recuperan (pasan a ser de Quilmes). Esta tabla sirve para controlar el trabajo: que cada entrega tenga su comodato en Chess, qué cliente se lleva más y si algún mes se cortó la carga (un cliente que siempre recibe y un mes aparece en 0)."));
-  card.append(envSvgBarras(ms, ms.map(m => mesTxt(m)), totM, ms.map(() => 0), ms.map((m, i) => `${mesTxtLargo(m)}: ${fInt(totM[i])} paletas en comodato`), v => fInt(v), {alto: 110, cPos: "#3b6fb6", finde: false}));
   // lo que Quilmes acreditó en FR por mes (PBI), para comparar con los comodatos de Chess
   const cen = ST.dCen || "FR", enC = c => cen === "FR+CMQ" ? /^(FR|CMQ)/.test(c) : c === "FR", COLFR = "#6f42c1";
   const frM = ms.map(m => F.filter(x => x.f.startsWith(m) && enC(x.cen) && /INGRESO/i.test(x.mov) && /CHEP/i.test(x.cal) && !/NO CHEP/i.test(x.cal)).reduce((a, x) => a + x.bu, 0));
   const ultPBI = F.map(x => x.f).sort().pop() || "", frT = frM.reduce((a, v) => a + v, 0), chT = totM.reduce((a, v) => a + v, 0);
+  card.append(envSvgGrupos(ms, ms.map(m => mesTxt(m)), F.length ? [[totM, "#3b6fb6"], [frM, COLFR]] : [[totM, "#3b6fb6"]],
+    ms.map((m, i) => `${mesTxtLargo(m)}\nChess (comodatos): ${fInt(totM[i])}` + (F.length ? `\n${cen === "FR" ? "FR" : "FR + CMQ"} (PBI): ${fInt(frM[i])}` + (m > ultPBI.slice(0, 7) || ultPBI.startsWith(m) ? ` (PBI hasta ${fechaCorta(ultPBI)})` : "") : "")), v => fInt(v)),
+    envLey(["#3b6fb6", "Comodatos en Chess"], ...(F.length ? [[COLFR, `${cen === "FR" ? "FR" : "FR + CMQ"} (PBI de Quilmes) · hasta ${fechaCorta(ultPBI)}`]] : [])));
   const fFR = F.length ? [el("b", {style: `color:${COLFR}`}, `${cen === "FR" ? "FR" : "FR + CMQ"} (PBI de Quilmes)`), el("span", {style: `color:${COLFR}`}, `hasta ${fechaCorta(ultPBI)}`),
     ...frM.map(v => el("b", {style: `color:${COLFR}`}, fInt(v))), el("b", {style: `color:${COLFR}`}, fInt(frT)), "", ""] : null;
   const fDif = F.length ? [el("b", {style: `color:${COLFR}`}, "Diferencia (FR − Chess)"), el("span", {class: "nota", style: "margin:0"}, "positivo = Quilmes acreditó más de lo que tiene comodato en Chess"),
@@ -3414,8 +3429,8 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
     tile(`Control al ${fechaCorta(D0.fecha)}`, fInt(alCorte), ctrl ? `✅ coincide con la deuda de cierre (${fInt(D0.saldo)})` : `⚠ la deuda de cierre cargada es ${fInt(D0.saldo)}: revisar`, ctrl ? "mm-verde" : "mm-amar"),
     tile(`Movimientos después del ${fechaCorta(D0.fecha)}`, (mvPost >= 0 ? "+" : "") + fInt(mvPost), Object.entries(cenPost).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${fInt(v)}`).join(" · ") || "sin movimientos todavía")));
   if (F.length) p.append(cardDeudaSemanal(F));
-  if (envMeses().length) p.append(cardComodatosClientes(F));
   if (F.length) p.append(cardChessVsDS(F));
+  if (envMeses().length) p.append(cardComodatosClientes(F));
   if (F.length) p.append(cardAjusteCHEP(F));
   // ---- cruce FR ↔ Chess
   const ms = [...new Set([...F.map(x => x.f.slice(0, 7)), ...envMeses()])].sort().filter(m => m >= "2025-01");
@@ -3446,11 +3461,11 @@ PAGINAS.env_deuda = {t: "Deuda CHEP y cruce FR", sinFiltros: true, r() {
     el("tbody", {}, ...dias.map(d => { const a = A.filter(x => x.f === d).reduce((s, x) => s + x.bu, 0), b = B.filter(x => x.f === d).reduce((s, x) => s + x.bu, 0); acc += a - b;
       return el("tr", {}, el("td", {style: "text-align:left"}, fDiaL(d)), el("td", {class: "num"}, a ? fInt(a) : ""), el("td", {class: "num"}, b ? fInt(b) : ""),
         el("td", {class: "num", style: a - b ? "color:#d64545" : ""}, a - b ? fInt(a - b) : "✓"), el("td", {class: "num"}, el("b", {}, fInt(acc)))); })))));
-  p.append(card);
   // sin pareja
   const lA = E.soloA.map(x => ({...x, _txt: `${x.ref} ${x.dt} ${x.cen} ${x.rem}`})), lB = E.soloB.map(x => ({...x, _txt: `${x.n} ${x.cli}`}));
   const cruces = el("details", {class: "card", style: "margin-top:14px"}, el("summary", {style: "cursor:pointer;font-weight:700;font-size:15px"}, `Cruces FR - CHESS · ${mT} · ${E.soloA.length} solo en FR · ${E.soloB.length} solo en Chess · ${E.pares.length} emparejados`));
   p.append(cruces);
+  card.style.boxShadow = "none"; cruces.append(card);
   cruces.append(el("div", {class: "grid g2", style: "margin-top:10px"},
     tablaPlana("d_soloA", "En FR y no en Chess", ` · ${lA.length} · ${fInt(lA.reduce((s, x) => s + x.bu, 0))} paletas`, [
       {t: "Fecha", get: x => x.f, fmt: v => fechaCorta(v)}, {t: "Centro", get: x => x.cen, asc: true}, {t: "Paletas", get: x => x.bu, num: true, fmt: v => fInt(v)},
