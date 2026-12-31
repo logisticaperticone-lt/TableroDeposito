@@ -6617,7 +6617,7 @@ PAGINAS.gop = {t: "4.5 - GOPs", sinFiltros: true, r() {
     const pinta = () => { s.style.background = s.value === "Si" ? "#e3f5ea" : s.value === "No" ? "#fde8e8" : s.value === "NA" ? "#eef0f3" : ""; }; pinta(); s.addEventListener("change", pinta);
     ins[q.id] = {s, n};
     const a = acc.find(x => x.gop === gSel.id && x.qid === q.id && x.estado !== "Cerrada");
-    filas.push(el("tr", {}, el("td", {style: "width:52%;text-align:left"}, q.txt, q.com ? el("div", {class: "nota", style: "margin:2px 0 0"}, q.com) : null), el("td", {}, s), el("td", {}, n),
+    filas.push(el("tr", {}, el("td", {style: "width:52%;max-width:none;text-align:left;white-space:normal;overflow:visible;line-height:1.35;padding:6px 8px"}, q.txt, q.com ? el("div", {class: "nota", style: "margin:2px 0 0"}, q.com) : null), el("td", {}, s), el("td", {}, n),
       el("td", {class: "nota", style: "white-space:nowrap"}, a ? `Acción: ${a.estado || "Abierta"}` : "")));
   }
   const ad = gopAdh(gSel, base);
