@@ -6661,8 +6661,9 @@ PAGINAS.gop = {t: "4.5 - GOPs", sinFiltros: true, r() {
   const fAcc = ST.gopAcc || "abiertas", accV = acc.filter(a => fAcc === "todas" || (fAcc === "abiertas" ? a.estado !== "Cerrada" : a.estado === "Cerrada")).sort((a, b) => (a.vence || "9").localeCompare(b.vence || "9"));
   const edAcc = {}; for (const a of acc) delete a._in;
   const filasAcc = accV.map(a => { const L2 = gopInfo(a.gop) || {t: a.gop};
-    const iA = el("input", {class: "inp", style: "width:220px;min-width:0", value: a.accion || "", placeholder: "Qué se va a hacer"}), iR = el("input", {class: "inp", style: "width:110px;min-width:0", value: a.resp || "", placeholder: "Responsable"});
-    const iV = el("input", {class: "inp", type: "date", style: "width:140px;min-width:0", value: a.vence || ""}), iE = el("select", {class: "inp", style: "min-width:0"}, ...["Abierta", "En curso", "Cerrada"].map(o => el("option", {}, o)));
+    const iA = el("textarea", {class: "inp", rows: 2, style: "width:100%;min-width:0;box-sizing:border-box;resize:vertical;font:inherit;font-size:12.5px", placeholder: "Qué se va a hacer"}), iR = el("input", {class: "inp", style: "width:100%;min-width:0;box-sizing:border-box", value: a.resp || "", placeholder: "Responsable"});
+    iA.value = a.accion || "";
+    const iV = el("input", {class: "inp", type: "date", style: "width:100%;min-width:0;box-sizing:border-box", value: a.vence || ""}), iE = el("select", {class: "inp", style: "width:100%;min-width:0"}, ...["Abierta", "En curso", "Cerrada"].map(o => el("option", {}, o)));
     iE.value = a.estado || "Abierta"; [iA, iR, iV, iE].forEach(i => { i.disabled = !ed; i.addEventListener("change", () => { edAcc[a.id] = true; }); });
     edAcc[a.id] = false; a._in = {iA, iR, iV, iE};
     const venc = a.estado !== "Cerrada" && a.vence && a.vence < hoy.toLocaleDateString("sv-SE");
@@ -6679,7 +6680,11 @@ PAGINAS.gop = {t: "4.5 - GOPs", sinFiltros: true, r() {
     el("div", {style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"},
       seg([["abiertas", `Abiertas (${acc.filter(a => a.estado !== "Cerrada").length})`], ["cerradas", `Cerradas (${cerradas.length})`], ["todas", `Todas (${acc.length})`]], fAcc, k => { ST.gopAcc = k; }),
       ed && accV.length ? el("button", {class: "btn prim", style: "margin:0", onclick: guardarAcc}, "Guardar cambios") : null),
-    accV.length ? tablaSimple(["GOP", "Pregunta en “No”", "Acción", "Responsable", "Vence", "Estado", "Cerrada"], filasAcc, 420) : el("div", {class: "nota"}, "No hay acciones en esta vista.")));
+    accV.length ? el("div", {style: "max-height:560px;overflow-y:auto"}, el("table", {class: "tt", style: "width:100%;table-layout:fixed;font-size:12.5px"},
+      el("colgroup", {}, ...["13%", "33%", "26%", "10%", "9%", "9%"].map(w => el("col", {style: `width:${w}`}))),
+      el("thead", {}, el("tr", {}, ...["GOP", "Pregunta en “No”", "Acción", "Responsable", "Vence", "Estado"].map((t, j) => el("th", {style: j < 3 ? "text-align:left" : ""}, t)))),
+      el("tbody", {}, ...filasAcc.map(f => el("tr", {}, ...f.slice(0, 6).map((c, j) => el("td", {style: `white-space:normal;max-width:none;overflow:visible;vertical-align:top;text-align:left;padding:6px;${j === 1 ? "line-height:1.35" : ""}`},
+        c, j === 5 && f[6] ? el("div", {class: "nota", style: "margin:2px 0 0"}, `cerrada ${f[6]}`) : null))))))) : el("div", {class: "nota"}, "No hay acciones en esta vista.")));
   // ---- evolución
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Evolución: adherencia y acciones cerradas (R4.5.4)"),
     el("div", {class: "nota", style: "margin:0"}, "Si las acciones se cierran, la adherencia tiene que subir: esa es la conexión que mira el auditor."), gopGrafEvol(evol)));
