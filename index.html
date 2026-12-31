@@ -6320,6 +6320,287 @@ PAGINAS.fr = {t: "2.3 - Gestión de Frescura", sinFiltros: true, r() {
       tablaSimple(["Código", "Artículo", "Bultos en stock"], X.sinMaestro.map(cod => [cod, TZ.art[cod] || "", nfB.format(hoy.filas.filter(f => f.cod === cod).reduce((a, f) => a + f.b, 0))]), 240)) : null));
   return p;
 }};
+// ===================== 4.5 - GOPs (DPO Gestión 4.5) =====================
+// Checklists GOP y Toolkits de AB InBev (Excel "Consolidado GOPs y Toolkits", lo carga un admin: las preguntas no van al repo).
+// Firestore (deposito_config): gop_def (preguntas y calendario) · gop_resp_AAAA (respuestas por GOP y mes) · gop_reg (acciones y disparadores).
+const GOP = {def: null, resp: {}, reg: null, listo: false, cargando: null, cargAnio: {}};
+const GOP_META = 0.85;
+const GOP_LISTA = [
+  {id: "inv", hoja: /inventory toolkit/i, pilar: "Almacén", tipo: "Toolkit", t: "Inventario", cal: /inventario/i},
+  {id: "wqi", hoja: /gop wqi/i, pilar: "Almacén", tipo: "GOP", t: "WQI (calidad de almacén)", cal: /wqi/i},
+  {id: "obs", hoja: /obsolescencia/i, pilar: "Almacén", tipo: "GOP", t: "Obsolescencia", cal: /obsolescencia/i},
+  {id: "prod", hoja: /productivity wh/i, pilar: "Almacén", tipo: "GOP", t: "Productividad de Almacén", cal: /productividad/i},
+  {id: "pv1", hoja: /violencia nivel 1/i, pilar: "Seguridad", tipo: "Toolkit", t: "Prevención de Violencia · nivel 1", cal: /violencia/i},
+  {id: "pv2", hoja: /violencia nivel 2/i, pilar: "Seguridad", tipo: "Toolkit", t: "Prevención de Violencia · nivel 2", cal: /violencia/i},
+  {id: "sv1", hoja: /vial nivel 1/i, pilar: "Seguridad", tipo: "Toolkit", t: "Seguridad Vial · nivel 1", cal: /road safety|vial/i},
+  {id: "sv2", hoja: /vial nivel 2/i, pilar: "Seguridad", tipo: "Toolkit", t: "Seguridad Vial · nivel 2", cal: /road safety|vial/i},
+  {id: "dqi", hoja: /total quality index/i, pilar: "Entrega", tipo: "GOP", t: "DQI (calidad de entrega)", cal: /dqi/i},
+  {id: "tlp", hoja: /entrega.?total productivity/i, pilar: "Entrega", tipo: "GOP", t: "TLP (productividad de entrega)", cal: /tlp/i},
+  {id: "comb", hoja: /combustible/i, pilar: "Flota", tipo: "GOP", t: "Consumo de Combustible", cal: /combustible/i}];
+// qué desvío dispara qué GOP (R4.5.1)
+const GOP_DISP = [
+  ["Mermas / rotura en almacén (3.4)", "wqi"], ["Reclamos de calidad o producto no conforme (2.1 / 2.2)", "wqi"], ["Diferencias de inventario (3.1)", "inv"],
+  ["Lotes negativos o sin vto (3.2)", "inv"], ["SAI o lotes en riesgo (2.3)", "obs"], ["Producto vencido / destrucción (2.3 / 3.4)", "obs"],
+  ["Productividad de almacén / WNP (7.1)", "prod"], ["Rechazos por error de carga o calidad de entrega (5.1 / DQI)", "dqi"], ["Productividad de reparto / TLP", "tlp"],
+  ["Consumo de combustible", "comb"], ["Incidente vial", "sv1"], ["Robo o hecho de violencia en ruta", "pv1"]];
+const gopInfo = id => GOP_LISTA.find(g => g.id === id);
+const gopDefDe = id => (GOP.def?.gops || []).find(g => g.id === id);
+const GOP_COL = {ok: "#2fae6b", mal: "#d64545", med: "#e08a00", sd: "#9aa3ad"};
+const gopMesTxt = per => `${MESES_TXT[+per.slice(5)]} ${per.slice(2, 4)}`;
+async function gopGet(n) { try { return (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, n))).data() || null; } catch (e) { return null; } }
+async function cargarGop() {
+  if (LOCAL()) { GOP.listo = true; return; }
+  const [d, r] = await Promise.all([gopGet("gop_def"), gopGet("gop_reg")]);
+  GOP.def = d; GOP.reg = r || {acc: [], disp: []};
+  const a = new Date().getFullYear(); await Promise.all([a - 1, a, a + 1].map(y => gopGet("gop_resp_" + y).then(x => { GOP.resp[y] = x?.r || {}; })));
+  GOP.listo = true;
+}
+function asegurarGop() {
+  if (GOP.listo) return true;
+  if (!GOP.cargando) GOP.cargando = cargarGop().finally(() => { GOP.cargando = null; refrescar(); });
+  return false;
+}
+function gopAnioResp(y) {
+  if (GOP.resp[y] || GOP.cargAnio[y]) return GOP.resp[y] || {};
+  GOP.cargAnio[y] = gopGet("gop_resp_" + y).then(x => { GOP.resp[y] = x?.r || {}; refrescar(); });
+  return {};
+}
+async function gopGuardarResp(y, r, aviso) {
+  if (!D.esAdmin) return false;
+  if (await guardarCfg("gop_resp_" + y, {r}, aviso)) { GOP.resp[y] = r; refrescar(); return true; } return false;
+}
+async function gopGuardarReg(datos, aviso) {
+  if (!D.esAdmin) return false;
+  const reg = {acc: [], disp: [], ...(GOP.reg || {}), ...datos};
+  if (await guardarCfg("gop_reg", reg, aviso || "Guardado.")) { GOP.reg = reg; refrescar(); return true; } return false;
+}
+// adherencia = Sí / (Sí + No); N/A no cuenta
+function gopAdh(g, rr) {
+  if (!g || !rr) return null;
+  let si = 0, no = 0, na = 0, sin = 0;
+  for (const q of g.preguntas) { const v = rr.resp?.[q.id]?.[0]; if (v === "Si") si++; else if (v === "No") no++; else if (v === "NA") na++; else sin++; }
+  return {si, no, na, sin, adh: si + no ? si / (si + no) : null};
+}
+// lee el Excel consolidado de GOPs y Toolkits
+async function gopLeerExcel(file) {
+  const X = await libXLSX(), wb = X.read(await file.arrayBuffer(), {type: "array"});
+  const rowsDe = n => X.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: false, defval: null});
+  const tx = v => String(v ?? "").replace(/\s+/g, " ").trim();
+  // calendario
+  const calN = wb.SheetNames.find(n => /calendariz/i.test(n)), cal = [];
+  if (calN) { const rs = rowsDe(calN), hi = rs.findIndex(r => r.some(c => norm(tx(c)) === "FRECUENCIA"));
+    if (hi >= 0) { const h = rs[hi].map(c => norm(tx(c))), iT = h.indexOf("TITULO"), iF = h.indexOf("FRECUENCIA"), iM = h.findIndex(c => c === "1");
+      for (const r of rs.slice(hi + 1)) if (tx(r[iT])) cal.push({t: tx(r[iT]), frec: tx(r[iF]), meses: [...Array(12).keys()].filter(i => tx(r[iM + i])).map(i => i + 1)}); } }
+  const RESP = {SI: "Si", NO: "No", NA: "NA", "N/A": "NA"};
+  const gops = [];
+  for (const L of GOP_LISTA) {
+    const hoja = wb.SheetNames.find(n => L.hoja.test(n)); if (!hoja) continue;
+    const rs = rowsDe(hoja), hi = rs.findIndex(r => r.some(c => ["PREGUNTA", "QUESTION"].includes(norm(tx(c)))));
+    if (hi < 0) continue;
+    const h = rs[hi].map(c => norm(tx(c))), iP = h.findIndex(c => c === "PREGUNTA" || c === "QUESTION"), iC = h.findIndex(c => /^COMENTARIO|^COMMENT/.test(c)), iT = h.indexOf("TEMA");
+    const m0 = h.findIndex(c => /^(ENE|JAN)/.test(c));
+    const preguntas = []; let sec = "", k = 0;
+    for (const r of rs.slice(hi + 1)) {
+      const p = tx(r[iP]), a = tx(r[0]), vals = m0 >= 0 ? r.slice(m0, m0 + 12).map(v => RESP[norm(tx(v))] || "") : [];
+      if (/^(PUNTAJE|TOTAL KPI)/.test(norm(p || a))) continue;
+      const esResp = vals.some(Boolean);
+      if (iT >= 0 && tx(r[iT])) sec = tx(r[iT]);
+      if (esResp && p) {
+        k++; const id = /^\d+_\d+_\d+_\d+$/.test(a) ? a : (p.match(/^(\d{2,4})\s*\./) || [])[1] || `${L.id}_${k}`;
+        preguntas.push({id: String(id), sec, txt: p.replace(/^\d{2,4}\s*\.\s*/, ""), com: iC >= 0 && iC !== iP ? tx(r[iC]) : ""});
+      } else if (!esResp) {
+        const s = p || a; if (s && !RESP[norm(s)] && !/^\d+(\.\d+)?$/.test(s) && iT < 0) sec = s;
+      }
+    }
+    const c = cal.find(x => L.cal.test(x.t));
+    gops.push({id: L.id, hoja, preguntas, frec: c?.frec || "Mensual", meses: c?.meses?.length ? c.meses : [...Array(12).keys()].map(i => i + 1)});
+  }
+  return {gops, n: gops.reduce((a, g) => a + g.preguntas.length, 0)};
+}
+function gopGrafEvol(pts) {
+  const alto = 220, box = el("div", {class: "kgraf", style: `height:${alto}px;margin-top:8px`});
+  const dibujar = () => {
+    const W = Math.max(300, box.clientWidth), H = alto, L = 40, Rr = 34, T = 16, B = 26, n = pts.length;
+    const hiA = Math.max(1, ...pts.map(p => p.cer)), X = i => L + (i + .5) * (W - L - Rr) / n, Y = v => T + (H - T - B) * (1 - v), Ya = v => T + (H - T - B) * (1 - v / hiA), bw = Math.min(30, (W - L - Rr) / n * .5);
+    let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    for (let k = 0; k <= 4; k++) { const y = Y(k / 4); s += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" class="gr"/><text x="${L - 6}" y="${y + 3.5}" class="ax" text-anchor="end">${k * 25}%</text>`; }
+    s += `<text x="${W - Rr + 6}" y="${T + 4}" class="ax">${hiA}</text><text x="${W - Rr + 6}" y="${H - B}" class="ax">0</text>`;
+    pts.forEach((p, i) => { s += `<text x="${X(i)}" y="${H - 8}" class="ax" text-anchor="middle">${p.et}</text>`;
+      if (p.cer) s += `<rect x="${X(i) - bw / 2}" y="${Ya(p.cer)}" width="${bw}" height="${Ya(0) - Ya(p.cer)}" fill="#9fb8d9"/>`; });
+    s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(GOP_META)}" y2="${Y(GOP_META)}" stroke="#1f2328" stroke-dasharray="5 4"/>`;
+    const lp = pts.map((p, i) => p.adh == null ? null : `${X(i)},${Y(p.adh)}`).filter(Boolean);
+    if (lp.length) s += `<polyline points="${lp.join(" ")}" fill="none" stroke="#3b6fb6" stroke-width="2.5"/>` + pts.map((p, i) => p.adh == null ? "" : `<circle cx="${X(i)}" cy="${Y(p.adh)}" r="3.5" fill="#3b6fb6"/><text x="${X(i)}" y="${Y(p.adh) - 8}" class="vl" text-anchor="middle">${nf0.format(p.adh * 100)}%</text>`).join("");
+    s += `</svg>`; box.innerHTML = s;
+  };
+  new ResizeObserver(() => dibujar()).observe(box);
+  return el("div", {}, box, el("div", {style: "display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:4px"},
+    el("span", {}, el("i", {style: "display:inline-block;width:14px;height:3px;background:#3b6fb6;margin-right:5px;vertical-align:middle"}), "Adherencia promedio de los GOP cargados (eje izq.)"),
+    el("span", {}, el("i", {style: "display:inline-block;width:10px;height:10px;background:#9fb8d9;margin-right:5px"}), "Acciones cerradas en el mes (eje der.)"),
+    el("span", {}, "- - - meta 85%")));
+}
+const GOP_AYUDA = [
+  ["Qué pide el 4.5", "R4.5.1 (llave): los GOP se usan para resolver problemas cuando un KPI se desvía. R4.5.2: GOPs y Toolkits actualizados en el portal (campus) cuando hace falta o al menos cada trimestre. R4.5.3: acción para cada respuesta “No” y nota para cada N/A. R4.5.4: las acciones cerradas se ven en la evolución de la adherencia. Puntaje: 1 = R4.5.1 y R4.5.2 · 3 = además R4.5.3 · 5 = todos · 0 sin R4.5.1."],
+  ["Adherencia", "Por GOP y mes: respuestas Sí sobre (Sí + No). Las N/A no cuentan. Meta 85% (la del Excel consolidado)."],
+  ["Cómo se usa", "1) Cada mes (los bimestrales, cuando toca) se completa el checklist y se marca “Cargado en el campus”. 2) Cada “No” abre una acción: definir qué se hace, quién y para cuándo. 3) Cuando un KPI del tablero se desvía, se registra en Disparadores y se revisa el GOP de esa área."],
+  ["De dónde salen las preguntas", "Del Excel “Consolidado GOPs y Toolkits” del campus (Pilar Gestión → Material de soporte → 4.5). Es contenido de AB InBev: se carga desde esta pestaña y queda en Firebase, no en el código."]];
+PAGINAS.gop = {t: "4.5 - GOPs", sinFiltros: true, r() {
+  const p = el("div");
+  p.append(el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...GOP_AYUDA.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h))))));
+  if (!asegurarGop()) { p.append(el("div", {class: "card"}, "Cargando GOPs…")); return p; }
+  const ed = D.esAdmin, defs = GOP.def?.gops || [], reg = {acc: [], disp: [], ...(GOP.reg || {})};
+  const hoy = new Date(), perHoy = hoy.toLocaleDateString("sv-SE").slice(0, 7);
+  const dias = iso => iso ? (Date.now() - new Date(iso.slice(0, 10) + "T12:00:00")) / 864e5 : Infinity;
+  // ---- carga del Excel
+  const fi = el("input", {type: "file", accept: ".xlsx,.xls,.xlsm", style: "display:none"});
+  fi.addEventListener("change", async () => {
+    const f = fi.files[0]; if (!f) return;
+    try {
+      const r = await gopLeerExcel(f);
+      if (!r.gops.length) return mostrarAviso("No encontré las hojas de los GOP en el archivo.", "warn");
+      const datos = {gops: r.gops, archivo: f.name};
+      if (await guardarCfg("gop_def", datos, `Cargados ${r.gops.length} GOP / Toolkits con ${r.n} preguntas.`)) { GOP.def = {...datos, actualizado: new Date().toISOString()}; refrescar(); }
+    } catch (e) { mostrarAviso("No se pudo leer el archivo: " + e.message, "err"); }
+  });
+  const cardDef = el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Preguntas de los GOP y Toolkits"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Se cargan desde el Excel “Consolidado GOPs y Toolkits” del campus (Pilar Gestión → Material de soporte → 4.5). Volver a cargarlo cuando AB InBev publique una versión nueva: las respuestas ya cargadas se mantienen."),
+    el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"},
+      defs.length ? el("span", {}, el("b", {}, `${defs.length} GOP / Toolkits · ${nf0.format(defs.reduce((a, g) => a + g.preguntas.length, 0))} preguntas`), ` · ${GOP.def.archivo || ""}${GOP.def.actualizado ? " · cargado " + fechaCorta(GOP.def.actualizado.slice(0, 10)) : ""}`) : el("span", {class: "pill"}, "sin cargar"),
+      ed ? el("button", {class: "btn prim", style: "margin:0", onclick: () => fi.click()}, defs.length ? "Actualizar Excel" : "Cargar Excel de GOPs") : el("span", {class: "nota", style: "margin:0"}, "Lo carga un admin."), fi));
+  if (!defs.length) { p.append(cardDef); return p; }
+  // ---- respuestas de los últimos 12 meses
+  const pers = [...Array(12).keys()].map(i => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - 11 + i, 1); return d.toLocaleDateString("sv-SE").slice(0, 7); });
+  const rDe = (gid, per) => gopAnioResp(+per.slice(0, 4))[gid + "|" + per];
+  const toca = (g, per) => g.meses.includes(+per.slice(5));
+  const ultimo = gid => { for (const per of pers.slice().reverse()) { const r = rDe(gid, per); if (r && Object.keys(r.resp || {}).length) return {per, r}; } return null; };
+  // ---- requisitos
+  const acc = reg.acc || [], disp = reg.disp || [];
+  const disp90 = disp.filter(d => dias(d.fecha) <= 92);
+  const camp = defs.map(g => { const u = pers.slice().reverse().find(per => rDe(g.id, per)?.campus); return {g, per: u}; });
+  const campOk = camp.filter(x => x.per && dias(x.per + "-15") <= 106);
+  const ult = defs.map(g => ({g, u: ultimo(g.id)})).filter(x => x.u);
+  const noSinAcc = [], naSinNota = [];
+  for (const {g, u} of ult) for (const q of g.preguntas) { const v = u.r.resp?.[q.id];
+    if (v?.[0] === "No" && !acc.some(a => a.gop === g.id && a.qid === q.id && a.accion)) noSinAcc.push([g, q]);
+    if (v?.[0] === "NA" && !v[1]) naSinNota.push([g, q]); }
+  const cerradas = acc.filter(a => a.estado === "Cerrada");
+  const evol = pers.map(per => { const xs = defs.map(g => gopAdh(g, rDe(g.id, per))?.adh).filter(v => v != null);
+    return {per, et: gopMesTxt(per), adh: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null, cer: cerradas.filter(a => (a.cerrada || "").slice(0, 7) === per).length}; });
+  const conAdh = evol.filter(e => e.adh != null), sube = conAdh.length >= 2 && conAdh[conAdh.length - 1].adh > conAdh[0].adh;
+  const req = [
+    ["R4.5.1", "GOPs usados para resolver problemas disparados por desvíos", disp90.length > 0,
+      `${disp90.length} desvíos registrados en los últimos 3 meses con el GOP que se revisó (abajo, Disparadores).`],
+    ["R4.5.2", "GOPs y Toolkits actualizados en el campus al menos cada trimestre", campOk.length === defs.length,
+      `${campOk.length} de ${defs.length} GOP / Toolkits marcados como cargados en el campus en el último trimestre.${campOk.length < defs.length ? " Faltan: " + camp.filter(x => !campOk.includes(x)).map(x => gopInfo(x.g.id)?.t).join(", ") + "." : ""}`],
+    ["R4.5.3", "Acción para cada “No” y nota para cada N/A", ult.length > 0 && !noSinAcc.length && !naSinNota.length,
+      ult.length ? `${noSinAcc.length} respuestas “No” sin acción definida · ${naSinNota.length} N/A sin nota (sobre el último checklist de cada GOP).` : "Todavía no hay checklists cargados."],
+    ["R4.5.4", "Acciones cerradas conectadas con la evolución de la adherencia", cerradas.length > 0 && sube,
+      `${cerradas.length} acciones cerradas · adherencia promedio ${conAdh.length ? `${fPct(conAdh[0].adh)} (${conAdh[0].et}) → ${fPct(conAdh[conAdh.length - 1].adh)} (${conAdh[conAdh.length - 1].et})` : "sin datos"}.`]];
+  const ok = req.map(r => r[2]), punt = !ok[0] || !ok[1] ? 0 : !ok[2] ? 1 : !ok[3] ? 3 : 5;
+  p.append(el("div", {class: "card"}, el("div", {style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Requisitos DPO Gestión 4.5"),
+      el("span", {style: `padding:2px 10px;border-radius:10px;font-weight:800;color:#fff;background:${punt >= 5 ? GOP_COL.ok : punt >= 3 ? GOP_COL.med : GOP_COL.mal}`}, `Puntaje estimado: ${punt} / 5`),
+      el("span", {class: "nota", style: "margin:0"}, "Autoevaluación DPO 2027: 1 / 5 (Darian / Facundo)")),
+    el("div", {style: "display:grid;gap:6px;margin-top:8px"}, ...req.map(([k, t, o, det]) => el("div", {style: "display:flex;gap:8px;align-items:flex-start"},
+      el("span", {style: `font-weight:800;color:${o ? GOP_COL.ok : GOP_COL.mal};min-width:18px`}, o ? "✓" : "✗"), el("div", {}, el("b", {}, `${k} · ${t}`), el("div", {class: "nota", style: "margin:0"}, det)))))));
+  // ---- tablero de estado (12 meses)
+  const celda = (g, per) => { const r = rDe(g.id, per), a = gopAdh(g, r), t = toca(g, per);
+    const sel = ST.gopSel === g.id && ST.gopPer === per;
+    const txt = a?.adh != null ? fPct(a.adh) : r ? "…" : t ? "—" : "";
+    const col = a?.adh == null ? (t && per < perHoy ? "#fde8e8" : "") : a.adh >= GOP_META ? "#e3f5ea" : "#fdecd8";
+    return el("td", {style: `text-align:center;cursor:pointer;background:${col};${sel ? "outline:2px solid #3b6fb6;" : ""}white-space:nowrap`, title: t ? "Toca reportar este mes" : "Este mes no toca (bimestral)",
+      onclick: () => { ST.gopSel = g.id; ST.gopPer = per; refrescar(); setTimeout(() => document.getElementById("gop-check")?.scrollIntoView({behavior: "smooth"}), 50); }},
+      txt, r?.campus ? el("span", {title: "Cargado en el campus", style: `color:${GOP_COL.ok};margin-left:3px`}, "✓") : null); };
+  const tabla = el("table", {class: "tt", style: "width:100%;font-size:12px"},
+    el("thead", {}, el("tr", {}, el("th", {}, "GOP / Toolkit"), el("th", {}, "Pilar"), el("th", {}, "Frecuencia"), ...pers.map(per => el("th", {style: "text-align:center"}, gopMesTxt(per))))),
+    el("tbody", {}, ...GOP_LISTA.map(L => gopDefDe(L.id)).filter(Boolean).map(g => { const L = gopInfo(g.id);
+      return el("tr", {}, el("td", {style: "text-align:left"}, el("b", {}, `${L.tipo} ${L.t}`), el("span", {class: "nota", style: "margin-left:4px"}, `${g.preguntas.length} preg.`)), el("td", {}, L.pilar), el("td", {}, g.frec), ...pers.map(per => celda(g, per))); })));
+  const debe = defs.filter(g => toca(g, perHoy)), hechos = debe.filter(g => rDe(g.id, perHoy)?.campus);
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Adherencia por GOP y mes"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, `Tocá una celda para completar o ver el checklist. Verde ≥ 85% · naranja < 85% · rojo: tocaba y no se cargó · ✓ cargado en el campus. Este mes (${gopMesTxt(perHoy)}) hay que reportar ${debe.length} en el campus: ${hechos.length} ya cargados.`),
+    el("div", {style: "overflow-x:auto"}, tabla)));
+  // ---- checklist
+  const gSel = gopDefDe(ST.gopSel) || defs[0], perSel = pers.includes(ST.gopPer) ? ST.gopPer : perHoy, L = gopInfo(gSel.id);
+  const anioSel = +perSel.slice(0, 4), base = rDe(gSel.id, perSel), prev = pers.slice(0, pers.indexOf(perSel)).reverse().map(per => rDe(gSel.id, per)).find(r => r && Object.keys(r.resp || {}).length);
+  const ins = {};
+  const filas = []; let secAnt = null;
+  for (const q of gSel.preguntas) {
+    if (q.sec && q.sec !== secAnt) { filas.push(el("tr", {}, el("td", {colspan: 4, style: "background:#f3f5f8;font-weight:700;text-align:left"}, q.sec))); secAnt = q.sec; }
+    const v = base?.resp?.[q.id] || [];
+    const s = el("select", {class: "inp", style: "min-width:0;width:70px"}, el("option", {value: ""}, "—"), el("option", {value: "Si"}, "Sí"), el("option", {value: "No"}, "No"), el("option", {value: "NA"}, "N/A"));
+    s.value = v[0] || ""; const n = el("input", {class: "inp", style: "width:100%;min-width:140px", value: v[1] || "", placeholder: "Nota (obligatoria si es N/A)"});
+    if (!ed) { s.disabled = true; n.disabled = true; }
+    const pinta = () => { s.style.background = s.value === "Si" ? "#e3f5ea" : s.value === "No" ? "#fde8e8" : s.value === "NA" ? "#eef0f3" : ""; }; pinta(); s.addEventListener("change", pinta);
+    ins[q.id] = {s, n};
+    const a = acc.find(x => x.gop === gSel.id && x.qid === q.id && x.estado !== "Cerrada");
+    filas.push(el("tr", {}, el("td", {style: "width:52%;text-align:left"}, q.txt, q.com ? el("div", {class: "nota", style: "margin:2px 0 0"}, q.com) : null), el("td", {}, s), el("td", {}, n),
+      el("td", {class: "nota", style: "white-space:nowrap"}, a ? `Acción: ${a.estado || "Abierta"}` : "")));
+  }
+  const ad = gopAdh(gSel, base);
+  const guardar = async (campus) => {
+    const resp = {}; let falta = 0;
+    for (const [id, {s, n}] of Object.entries(ins)) { if (!s.value) continue; if (s.value === "NA" && !n.value.trim()) falta++; resp[id] = n.value.trim() ? [s.value, n.value.trim()] : [s.value]; }
+    if (falta) return mostrarAviso(`Hay ${falta} respuestas N/A sin nota: el R4.5.3 pide justificar cada N/A.`, "warn");
+    const r = {...(GOP.resp[anioSel] || {})};
+    r[gSel.id + "|" + perSel] = {resp, quien: FB.a?.currentUser?.email || "", fecha: new Date().toISOString(), campus: campus == null ? !!base?.campus : campus};
+    if (!(await gopGuardarResp(anioSel, r, campus ? "Guardado y marcado como cargado en el campus." : "Checklist guardado."))) return;
+    // cada "No" nuevo abre una acción para definir
+    const nuevas = Object.entries(resp).filter(([id, v]) => v[0] === "No" && !acc.some(a => a.gop === gSel.id && a.qid === id && a.estado !== "Cerrada"))
+      .map(([id]) => ({id: Date.now().toString(36) + id, gop: gSel.id, qid: id, preg: gSel.preguntas.find(q => q.id === id)?.txt || "", per: perSel, accion: "", resp: "", vence: "", estado: "Abierta", alta: new Date().toISOString().slice(0, 10)}));
+    if (nuevas.length) await gopGuardarReg({acc: [...acc, ...nuevas]}, `${nuevas.length} acciones nuevas para definir (una por cada “No”).`);
+  };
+  const selG = el("select", {class: "inp", style: "min-width:0"}, ...GOP_LISTA.filter(x => gopDefDe(x.id)).map(x => el("option", {value: x.id}, `${x.pilar} · ${x.tipo} ${x.t}`)));
+  selG.value = gSel.id; selG.addEventListener("change", () => { ST.gopSel = selG.value; refrescar(); });
+  const selP = el("select", {class: "inp", style: "min-width:0"}, ...pers.slice().reverse().map(per => el("option", {value: per}, gopMesTxt(per))));
+  selP.value = perSel; selP.addEventListener("change", () => { ST.gopPer = selP.value; refrescar(); });
+  p.append(el("div", {class: "card", id: "gop-check"}, el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Checklist"), selG, selP,
+      el("span", {class: "pill"}, `${L.pilar} · ${gSel.frec}${toca(gSel, perSel) ? "" : " · este mes no toca"}`),
+      ad?.adh != null ? el("b", {style: `color:${ad.adh >= GOP_META ? GOP_COL.ok : GOP_COL.med}`}, `Adherencia ${fPct(ad.adh)}`) : null,
+      ad ? el("span", {class: "nota", style: "margin:0"}, `Sí ${ad.si} · No ${ad.no} · N/A ${ad.na}${ad.sin ? ` · sin responder ${ad.sin}` : ""}`) : null,
+      base ? el("span", {class: "nota", style: "margin:0"}, `${base.campus ? "✓ cargado en el campus · " : ""}guardado ${fechaCorta(base.fecha?.slice(0, 10))} por ${(base.quien || "").split("@")[0]}`) : null),
+    el("div", {style: "overflow-x:auto;margin-top:8px"}, el("table", {class: "tt", style: "width:100%;font-size:12.5px"},
+      el("thead", {}, el("tr", {}, el("th", {}, "Pregunta"), el("th", {}, "Respuesta"), el("th", {}, "Nota / evidencia"), el("th", {}, ""))), el("tbody", {}, ...filas))),
+    ed ? el("div", {style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"},
+      el("button", {class: "btn prim", style: "margin:0", onclick: () => guardar(null)}, "Guardar"),
+      el("button", {class: "btn", style: "margin:0", onclick: () => guardar(true)}, "Guardar y marcar cargado en el campus"),
+      prev && !base ? el("button", {class: "btn", style: "margin:0", onclick: () => { for (const [id, {s, n}] of Object.entries(ins)) { const v = prev.resp?.[id]; if (v) { s.value = v[0]; n.value = v[1] || ""; s.dispatchEvent(new Event("change")); } } mostrarAviso("Copiado del último checklist: revisalo y guardá.", "ok"); }}, "Copiar el mes anterior") : null,
+      el("button", {class: "btn", style: "margin:0", onclick: () => csvDescarga(`GOP_${gSel.id}_${perSel}.csv`, ["Id", "Sección", "Pregunta", "Respuesta", "Nota"], gSel.preguntas.map(q => { const v = base?.resp?.[q.id] || []; return [q.id, q.sec, q.txt, v[0] === "NA" ? "NA" : v[0] || "", v[1] || ""]; }))}, "Descargar para el campus (CSV)"))
+      : el("div", {class: "nota"}, "Solo los admins cargan los checklists.")));
+  // ---- acciones
+  const fAcc = ST.gopAcc || "abiertas", accV = acc.filter(a => fAcc === "todas" || (fAcc === "abiertas" ? a.estado !== "Cerrada" : a.estado === "Cerrada")).sort((a, b) => (a.vence || "9").localeCompare(b.vence || "9"));
+  const edAcc = {}; for (const a of acc) delete a._in;
+  const filasAcc = accV.map(a => { const L2 = gopInfo(a.gop) || {t: a.gop};
+    const iA = el("input", {class: "inp", style: "width:220px;min-width:0", value: a.accion || "", placeholder: "Qué se va a hacer"}), iR = el("input", {class: "inp", style: "width:110px;min-width:0", value: a.resp || "", placeholder: "Responsable"});
+    const iV = el("input", {class: "inp", type: "date", style: "width:140px;min-width:0", value: a.vence || ""}), iE = el("select", {class: "inp", style: "min-width:0"}, ...["Abierta", "En curso", "Cerrada"].map(o => el("option", {}, o)));
+    iE.value = a.estado || "Abierta"; [iA, iR, iV, iE].forEach(i => { i.disabled = !ed; i.addEventListener("change", () => { edAcc[a.id] = true; }); });
+    edAcc[a.id] = false; a._in = {iA, iR, iV, iE};
+    const venc = a.estado !== "Cerrada" && a.vence && a.vence < hoy.toLocaleDateString("sv-SE");
+    return [el("span", {}, el("b", {}, L2.t), el("div", {class: "nota", style: "margin:0"}, gopMesTxt(a.per || perHoy))), el("span", {style: "font-size:12px"}, a.preg), iA, iR, el("span", {style: venc ? `outline:2px solid ${GOP_COL.mal}` : ""}, iV), iE, a.cerrada ? fechaCorta(a.cerrada) : ""]; });
+  const guardarAcc = () => {
+    const hoyIso = hoy.toLocaleDateString("sv-SE");
+    const nueva = acc.map(a => { if (!a._in) return a; const {iA, iR, iV, iE} = a._in, est = iE.value;
+      const x = {...a, accion: iA.value.trim(), resp: iR.value.trim(), vence: iV.value, estado: est, cerrada: est === "Cerrada" ? (a.cerrada || hoyIso) : ""}; delete x._in; return x; });
+    for (const a of nueva) delete a._in;
+    gopGuardarReg({acc: nueva}, "Acciones guardadas.");
+  };
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Acciones de los GOP (R4.5.3 y R4.5.4)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Cada “No” de un checklist abre una acción. Completá qué se hace, quién y para cuándo; al cerrarla queda la fecha, y se ve en la evolución de la adherencia. Las de seguimiento largo se cargan también como PDA en el seguimiento DPO."),
+    el("div", {style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"},
+      seg([["abiertas", `Abiertas (${acc.filter(a => a.estado !== "Cerrada").length})`], ["cerradas", `Cerradas (${cerradas.length})`], ["todas", `Todas (${acc.length})`]], fAcc, k => { ST.gopAcc = k; }),
+      ed && accV.length ? el("button", {class: "btn prim", style: "margin:0", onclick: guardarAcc}, "Guardar cambios") : null),
+    accV.length ? tablaSimple(["GOP", "Pregunta en “No”", "Acción", "Responsable", "Vence", "Estado", "Cerrada"], filasAcc, 420) : el("div", {class: "nota"}, "No hay acciones en esta vista.")));
+  // ---- evolución
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Evolución: adherencia y acciones cerradas (R4.5.4)"),
+    el("div", {class: "nota", style: "margin:0"}, "Si las acciones se cierran, la adherencia tiene que subir: esa es la conexión que mira el auditor."), gopGrafEvol(evol)));
+  // ---- disparadores
+  p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "Disparadores: desvío → GOP (R4.5.1)"),
+    el("div", {class: "nota", style: "margin:0 0 6px"}, "Cuando un KPI se desvía de su meta, se abre el GOP de esa área, se revisan las preguntas en “No” y se define la acción. Registrá acá cada vez que pase."),
+    el("details", {style: "margin-bottom:8px"}, el("summary", {style: "cursor:pointer"}, "Qué desvío dispara qué GOP"),
+      tablaSimple(["Desvío", "GOP / Toolkit a revisar"], GOP_DISP.map(([d, g]) => [d, `${gopInfo(g).tipo} ${gopInfo(g).t}`]), 300)),
+    t61Lista(disp.slice().sort((a, b) => b.fecha.localeCompare(a.fecha)), [["fecha", "Fecha", "fecha"], ["desvio", "Desvío", "sel", GOP_DISP.map(d => d[0]).concat("Otro")],
+      ["detalle", "Detalle (valor vs meta)", "txt", 160], ["gop", "GOP revisado", "sel", GOP_LISTA.map(x => `${x.tipo} ${x.t}`)], ["obs", "Qué se encontró / acción", "opc", 200]],
+      l => gopGuardarReg({disp: l}, "Disparador guardado."), "Todavía no hay desvíos registrados.")));
+  p.append(cardDef);
+  return p;
+}};
 PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
   const p = el("div");
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "📥 Descargar bases"),
@@ -6358,7 +6639,7 @@ PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
     el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`, target: "_blank"}, "Abastecimiento 2026")));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_dia", "env_cruce", "env_deuda", "env_33"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_dia", "env_cruce", "env_deuda", "env_33"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "4.5 GOPs (Gestión)", ks: ["gop"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
