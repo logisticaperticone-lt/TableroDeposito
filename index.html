@@ -6465,7 +6465,8 @@ function gopAdh(g, rr) {
   if (!g || !rr) return null;
   let si = 0, no = 0, na = 0, sin = 0;
   for (const q of g.preguntas) { const v = rr.resp?.[q.id]?.[0]; if (v === "Si") si++; else if (v === "No") no++; else if (v === "NA") na++; else sin++; }
-  return {si, no, na, sin, adh: si + no ? si / (si + no) : null};
+  // las preguntas sin responder cuentan como no cumplidas (solo las N/A salen del cálculo)
+  return {si, no, na, sin, adh: si + no ? si / (si + no + sin) : null};
 }
 // lee el Excel consolidado de GOPs y Toolkits
 async function gopLeerExcel(file) {
@@ -6640,7 +6641,7 @@ PAGINAS.gop = {t: "4.5 - GOPs", sinFiltros: true, r() {
   p.append(el("div", {class: "card", id: "gop-check"}, el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Checklist"), selG, selP,
       el("span", {class: "pill"}, `${L.pilar} · ${gSel.frec}${toca(gSel, perSel) ? "" : " · este mes no toca"}`),
       ad?.adh != null ? el("b", {style: `color:${ad.adh >= GOP_META ? GOP_COL.ok : GOP_COL.med}`}, `Adherencia ${fPct(ad.adh)}`) : null,
-      ad ? el("span", {class: "nota", style: "margin:0"}, `Sí ${ad.si} · No ${ad.no} · N/A ${ad.na}${ad.sin ? ` · sin responder ${ad.sin}` : ""}`) : null,
+      ad ? el("span", {class: "nota", style: "margin:0"}, `Sí ${ad.si} · No ${ad.no} · N/A ${ad.na}${ad.sin ? ` · sin responder ${ad.sin} (cuentan como No)` : ""}`) : null,
       base ? el("span", {class: "nota", style: "margin:0"}, `${base.campus ? "✓ cargado en el campus · " : ""}guardado ${fechaCorta(base.fecha?.slice(0, 10))} por ${(base.quien || "").split("@")[0]}`) : null),
     el("div", {style: "overflow-x:auto;margin-top:8px"}, el("table", {class: "tt", style: "width:100%;font-size:12.5px"},
       el("thead", {}, el("tr", {}, el("th", {}, "Pregunta"), el("th", {}, "Respuesta"), el("th", {}, "Nota / evidencia"), el("th", {}, ""))), el("tbody", {}, ...filas))),
