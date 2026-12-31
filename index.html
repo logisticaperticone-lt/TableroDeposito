@@ -4219,7 +4219,7 @@ function abHoja(h, mes, R, hoy) {
   // hoja con los datos corridos una columna a la derecha desde Observaciones (se insertaron celdas sin mover el encabezado):
   // si la columna DT casi no trae números y la de al lado sí, Observaciones, DT y Pallets recibidos se leen una columna más a la derecha
   if (c.dt >= 0) { let n0 = 0, n1 = 0;
-    for (const r of R.slice(1)) { if (!abFecha(r[c.f])) continue; if (dts(r[c.dt]).length) n0++; if (dts(r[c.dt + 1]).length) n1++; }
+    for (const r of R.slice(1)) { if (abFecha(r[c.f]).slice(0, 7) !== mes) continue; if (dts(r[c.dt]).length) n0++; if (dts(r[c.dt + 1]).length) n1++; }
     if (n1 >= 3 && n1 > n0 * 3) { const ref = c.obs >= 0 ? c.obs : c.dt; for (const k of ["obs", "dt"]) if (c[k] >= ref) c[k]++; if (iRec >= ref) iRec++; AB.corridas = [...new Set([...(AB.corridas || []), h])]; } }
   const filas = [];
   for (const r of R.slice(1)) {
@@ -5224,7 +5224,7 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
       AB.d ? seg([["f", "Por fecha"], ["pal", "Menos pallets primero"]], ordW, v => { ST.t1WOrd = v; }) : null, AB.d ? el("button", {class: "btn", onclick: expW}, "Descargar (CSV)") : null),
     !AB.d ? el("div", {class: "nota"}, "Leyendo la planilla de abastecimiento…") : el("div", {},
       el("div", {class: "nota", style: "margin:4px 0 6px"}, `${nf0.format(wpsM.length)} de ${nf0.format(dm.length)} camiones cruzados por TR INGRESO = DT de la planilla de abastecimiento. Promedio ${wpsPal == null ? "–" : nf1.format(wpsPal) + " pallets"}${tnProm != null ? " · " + nf1.format(tnProm) + " toneladas" : ""} por viaje · ${wpsBajo.length} viajes por debajo de ${M.wps} pallets (amarillo = baja, rojo = menos del 75% de la meta).`),
-      AB.corridas?.length ? el("div", {class: "aviso-box amar", style: "margin:0 0 6px"}, `En la planilla de abastecimiento, la hoja ${AB.corridas.join(", ")} tiene los datos corridos una columna a la derecha desde Observaciones (los títulos no coinciden con los datos): el tablero lo corrige al leer, pero conviene acomodarla.`) : null,
+      AB.corridas?.length ? el("div", {class: "aviso-box amar", style: "margin:0 0 6px"}, `En la planilla de abastecimiento, la hoja ${AB.corridas.map(h => MESES_LARGO[+h] || h).join(", ")} tiene los datos corridos una columna a la derecha desde Observaciones (los títulos no coinciden con los datos): el tablero lo corrige al leer, pero conviene acomodarla.`) : null,
       sinCruce.length ? el("div", {class: "nota", style: "margin:0 0 6px"}, el("b", {}, `${sinCruce.length} sin cruzar: `), [...motS].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m} (${n})`).join(" · ")) : null,
       tablaSimple(["Fecha", "Patente", "Transporte", "Origen", "Producto", "TR ingreso", "Pallets", "HL", "Toneladas", "Estado"], viajes.map(x => { const [et, c] = wpsEst(x);
         return [fechaCorta(x.f), el("b", {}, x.pat), x.tr, x.ori, x.prod, x.triTxt || "–", x.wps ? el("b", {style: `color:${c}`}, nf0.format(x.wps.pal)) : "–", x.wps ? nf0.format(x.wps.hl) : "–", x.wps?.tn != null ? nf1.format(x.wps.tn) : "–",
