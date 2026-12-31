@@ -2920,7 +2920,7 @@ const sumarDias = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate
 function envSvgLinea(keys, lab, vals, tips, fmt, {alto = 170, color = "#3b6fb6", corte = null, finde = true, full = false} = {}) {
   const n = keys.length, vs = vals.filter(v => v != null && isFinite(v));
   if (!n || !vs.length) return el("div", {class: "nota"}, "Sin datos para graficar.");
-  const W = full ? 1100 : Math.max(560, n * 18), L = 58, H = alto, top = 10, bot = 22, aw = (W - L) / n;
+  const W = full ? Math.max(1100, n * 12) : Math.max(560, n * 18), L = 58, H = alto, top = 10, bot = 22, aw = (W - L) / n;
   let lo = Math.min(...vs), hi = Math.max(...vs); if (lo === hi) { lo -= 1; hi += 1; } const pd = (hi - lo) * .08; lo -= pd; hi += pd;
   const y = v => top + (hi - v) / (hi - lo) * (H - top - bot), x = i => L + aw * i + aw / 2, step = Math.ceil(n / 32);
   const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="${full ? "" : `max-width:${W}px;`}display:block">`];
@@ -2940,7 +2940,7 @@ function envSvgLinea(keys, lab, vals, tips, fmt, {alto = 170, color = "#3b6fb6",
 }
 function envSvgBarras(keys, lab, pos, neg, tips, fmt, {alto = 130, cPos = "#2fae6b", cNeg = "#d96565", finde = true, full = false} = {}) {
   const n = keys.length; if (!n) return el("div", {class: "nota"}, "Sin datos para graficar.");
-  const W = full ? 1100 : Math.max(560, n * 18), L = 58, H = alto, top = 8, bot = 22, aw = (W - L) / n, bw = Math.max(2, Math.min(16, aw - 3));
+  const W = full ? Math.max(1100, n * 12) : Math.max(560, n * 18), L = 58, H = alto, top = 8, bot = 22, aw = (W - L) / n, bw = Math.max(2, Math.min(16, aw - 3));
   const mx = Math.max(1e-9, ...pos, ...neg), mid = top + (H - top - bot) * (Math.max(...pos) > 0 && Math.max(...neg) > 0 ? .5 : Math.max(...neg) > 0 ? 0 : 1);
   const esc2 = (H - top - bot) * (Math.max(...pos) > 0 && Math.max(...neg) > 0 ? .5 : 1), step = Math.ceil(n / 32);
   const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="${full ? "" : `max-width:${W}px;`}display:block">`];
@@ -3055,8 +3055,8 @@ PAGINAS.env_dia = {t: "Día a día", sinFiltros: true, r() {
   const tips = dias.map((k, i) => tipTxt(k, R[i]));
   const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Stock y movimientos día por día · ${e.n}`, el("span", {class: "sub"}, ` · últimos ${nD} días · en ${u} · pasá el mouse para ver el detalle`)),
     el("div", {class: "ctrl"}, el("b", {class: "lb"}, "Envase"), seg(ENVS.map(x => [x.cod, x.n]), cod, v => ST.envDiaCod = v)));
-  card.append(el("b", {}, "Stock al cierre de cada día"), envSvgLinea(dias, lab, R.map(o => o.stock == null ? null : envVal(e, o.stock)), tips, v => envFmt(v)));
-  card.append(el("b", {style: "display:block;margin-top:8px"}, "Entradas y salidas"), envSvgBarras(dias, lab, R.map(o => envVal(e, o.ent)), R.map(o => envVal(e, o.sal)), tips, v => envFmt(v)),
+  card.append(el("b", {}, "Stock al cierre de cada día"), envSvgLinea(dias, lab, R.map(o => o.stock == null ? null : envVal(e, o.stock)), tips, v => envFmt(v), {full: true}));
+  card.append(el("b", {style: "display:block;margin-top:8px"}, "Entradas y salidas"), envSvgBarras(dias, lab, R.map(o => envVal(e, o.ent)), R.map(o => envVal(e, o.sal)), tips, v => envFmt(v), {full: true}),
     envLey(["#3b6fb6", "Stock"], ["#2fae6b", "Entra (descargas de reparto, recibido de planta, sobrantes…)"], ["#d96565", "Sale (envíos a planta / paletera, cargas, comodatos…)"]),
     el("div", {class: "nota"}, "Los días en rojo son sábado y domingo: ahí es normal que no haya movimientos. Un día hábil en 0 puede ser un día que no se cargó en Chess."));
   p.append(card);
@@ -3072,8 +3072,8 @@ PAGINAS.env_dia = {t: "Día a día", sinFiltros: true, r() {
       const ver = ks.map((k, i) => i).filter(i => ks[i] >= sumarDias(hoy, -nD)), kk = ver.map(i => ks[i]), corte = kk.findIndex(k => k > hoy) - 1;
       const tp = ver.map(i => `${fDiaL(ks[i])}${ks[i] > hoy ? " (previsto)" : ""}\nMandamos ${envFmt(envVal(e, envD[ks[i]] || 0))} · usaron ${envFmt(envVal(e, utiD[ks[i]] || 0))}\nSaldo en planta: ${envFmt(envVal(e, sv[i]))}`);
       p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, `Saldo con planta · ${e.n}`, el("span", {class: "sub"}, ` · acumulado desde el ${fechaCorta(desde)} · punteado = despachos previstos`)),
-        envSvgLinea(kk, kk.map(k => DIA_L[dowIso(k)] + k.slice(8, 10)), ver.map(i => envVal(e, sv[i])), tp, v => envFmt(v), {color: "#8a63d2", corte: corte >= 0 ? corte : null}),
-        envSvgBarras(kk, kk.map(k => DIA_L[dowIso(k)] + k.slice(8, 10)), ver.map(i => envVal(e, envD[ks[i]] || 0)), ver.map(i => envVal(e, utiD[ks[i]] || 0)), tp, v => envFmt(v), {cPos: "#3b6fb6", cNeg: "#f0a63a"}),
+        envSvgLinea(kk, kk.map(k => DIA_L[dowIso(k)] + k.slice(8, 10)), ver.map(i => envVal(e, sv[i])), tp, v => envFmt(v), {color: "#8a63d2", corte: corte >= 0 ? corte : null, full: true}),
+        envSvgBarras(kk, kk.map(k => DIA_L[dowIso(k)] + k.slice(8, 10)), ver.map(i => envVal(e, envD[ks[i]] || 0)), ver.map(i => envVal(e, utiD[ks[i]] || 0)), tp, v => envFmt(v), {cPos: "#3b6fb6", cNeg: "#f0a63a", full: true}),
         envLey(["#8a63d2", "Saldo en planta (positivo = ya mandamos de más)"], ["#3b6fb6", "Mandamos (ENV.VACIOS)"], ["#f0a63a", "Usaron los despachos (planilla de Belén)"])));
     }
   }
