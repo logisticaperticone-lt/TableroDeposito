@@ -6042,7 +6042,7 @@ async function bzBajar(b, fmt, meses, extra) {
 // Fecha de bloqueo: maestro del frente de estiba (hoja "Maestro sku": vida útil y días de bloqueo por código de Chess).
 //   Bloqueo para despacho = vencimiento − 25% de la vida útil (igual que el frente de estiba) · Prebloqueo = vencimiento − 40% de la vida útil.
 //   Recepción: alerta si llega con menos del 55% de vida útil, fuera de estándar con menos del 40%.
-const FR = {maestro: null, cfg: null, listo: false, cargando: null, calc: null};
+const FR = {maestro: null, cfg: null, conteos: null, listo: false, cargando: null, calc: null};
 const FR_BASE = {meta: null, sop: {link: "", version: "", fecha: ""}, rec: [], cap: [], acc: []};
 const FR_COL = {ok: "#2fae6b", pre: "#e0a800", blo: "#e08a00", ven: "#d64545", sd: "#9aa3ad"};
 const frCfg = () => ({...FR_BASE, ...(FR.cfg || {}), sop: {...FR_BASE.sop, ...(FR.cfg?.sop || {})}});
@@ -6050,8 +6050,8 @@ async function cargarFr() {
   if (FR.listo) return;
   if (LOCAL()) { FR.listo = true; return; }
   const get = async n => { try { return (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, n))).data() || null; } catch (e) { return null; } };
-  const [m, c] = await Promise.all([get("fr_maestro"), get("fr_cfg")]);
-  FR.maestro = m; FR.cfg = c; FR.listo = true; FR.calc = null;
+  const [m, c, k] = await Promise.all([get("fr_maestro"), get("fr_cfg"), get("fr_conteos")]);
+  FR.maestro = m; FR.cfg = c; FR.conteos = k?.lista || []; FR.listo = true; FR.calc = null;
 }
 function asegurarFr() {
   if (FR.listo) return true;
@@ -6151,8 +6151,55 @@ function frCalcular() {
   for (const L of lotes) { const m = M[L.cod]; for (const x of L.ms) if (x.t === "REMITO" && x.b > 0) {
     const dias = frDias(L.vto, x.f); rec.push({cod: L.cod, vto: L.vto, f: x.f, b: x.b, nro: (x.ser ? x.ser + "-" : "") + x.nro, dias, vida: m ? dias / m[0] : null, m}); } }
   const sinMaestro = [...new Set((hoy?.filas || []).filter(f => f.est === "sd").map(f => f.cod))];
-  FR.calc = {corte, serie, hoy, qMes, qArt, rec, sinMaestro};
+  const idxL = new Map(lotes.map(L => [L.cod + "|" + L.vto, L]));
+  FR.calc = {corte, serie, hoy, qMes, qArt, rec, sinMaestro, chessAl: (cod, vto, d) => { const L = idxL.get(cod + "|" + vto); return L ? saldoAl(L, d) : 0; }};
   return FR.calc;
+}
+
+// ---- SAI físico: conteo con vencimiento (planilla que se completa en el recuento mensual)
+function frFechaNum(v) {
+  if (v == null || v === "") return 0;
+  if (v instanceof Date) return v.getFullYear() * 1e4 + (v.getMonth() + 1) * 100 + v.getDate();
+  if (typeof v === "number") { if (v > 19000000) return v; const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() * 1e4 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); }
+  const t = String(v).trim(); let m;
+  if ((m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/))) { let y = +m[3]; if (y < 100) y += 2000; return y * 1e4 + (+m[2]) * 100 + (+m[1]); }
+  if ((m = t.match(/^(\d{4})-(\d{2})-(\d{2})/))) return +m[1] * 1e4 + +m[2] * 100 + +m[3];
+  if (/^\d{8}$/.test(t)) return +t;
+  return 0;
+}
+async function frLeerConteo(file) {
+  let rows;
+  if (/\.csv$/i.test(file.name)) {
+    const txt = (await file.text()).replace(/^\ufeff/, ""), sep = (txt.split("\n")[0].match(/;/g) || []).length >= (txt.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
+    rows = txt.split(/\r?\n/).map(l => l.split(sep));
+  } else { const X = await libXLSX(), wb = X.read(await file.arrayBuffer(), {type: "array", cellDates: true}); rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: null}); }
+  const hi = rows.findIndex(r => r.some(c => /^CODIGO|^COD\b|^COD\./.test(norm(String(c ?? "")))) && r.some(c => /VENC|VTO/.test(norm(String(c ?? "")))));
+  if (hi < 0) throw new Error("no encontré las columnas Código y Vencimiento");
+  const h = rows[hi].map(c => norm(String(c ?? ""))), iC = h.findIndex(c => /^CODIGO|^COD\b|^COD\./.test(c)), iV = h.findIndex(c => /VENC|VTO/.test(c));
+  let iB = h.findIndex(c => /CONTAD/.test(c)); if (iB < 0) iB = h.findIndex(c => /BULTOS/.test(c) && !/CHESS/.test(c));
+  if (iB < 0) throw new Error("no encontré la columna de bultos contados");
+  const iU = h.findIndex(c => /UBICAC|CANCHA|SECTOR/.test(c));
+  const filas = [];
+  for (const r of rows.slice(hi + 1)) {
+    const cod = parseInt(r[iC], 10), b = typeof r[iB] === "number" ? r[iB] : parseNum(r[iB]);
+    if (!cod || r[iB] == null || String(r[iB]).trim() === "") continue;
+    filas.push([cod, frFechaNum(r[iV]), Math.round(b * 100) / 100, iU >= 0 ? String(r[iU] ?? "").trim() : ""]);
+  }
+  return filas;
+}
+function frFotoConteo(k) {
+  const M = FR.maestro?.m || {}, d = +k.fecha.replace(/-/g, ""), X = FR.calc;
+  const s = {d, hl: 0, b: {ok: 0, pre: 0, blo: 0, ven: 0, sd: 0}, filas: [], cont: 0, coinc: 0, sinVto: 0};
+  const porLote = new Map();
+  for (const [cod, vto, b] of k.filas) { if (!vto) { s.sinVto += b; continue; } const kk = cod + "|" + vto; porLote.set(kk, (porLote.get(kk) || 0) + b); }
+  for (const [kk, b] of porLote) {
+    const [cod, vto] = kk.split("|").map(Number), m = M[cod], dias = frDias(vto, d), est = frEstado(dias, m), h = b * frHlB(cod);
+    s.b[est] += h; if (est !== "sd") s.hl += h;
+    const ch = X ? X.chessAl(cod, vto, d) : 0; s.cont += b; s.coinc += Math.min(b, Math.max(0, ch));
+    s.filas.push({cod, vto, b, hl: h, dias, est, m, chess: ch, fBlo: m ? frSumDias(vto, -Math.round(m[1])) : null});
+  }
+  s.sai = s.hl ? (s.b.blo + s.b.ven) / s.hl : null; s.pre = s.hl ? s.b.pre / s.hl : null; s.exact = s.cont ? s.coinc / s.cont : null;
+  return s;
 }
 function frGraf(serie, meta) {
   const alto = 230, box = el("div", {class: "kgraf", style: `height:${alto}px;margin-top:8px`});
@@ -6201,6 +6248,8 @@ PAGINAS.fr = {t: "2.3 - Gestión de Frescura", sinFiltros: true, r() {
   const rec31 = (c.rec || []).filter(r => dias(r.fecha) <= 31), recFefo = rec31.filter(r => r.fefo).length;
   const pal = rec31.reduce((a, r) => a + (+r.pallets || 0), 0), palOk = rec31.reduce((a, r) => a + (+r.conFrente || 0), 0), pFrente = pal ? palOk / pal : null;
   const sopOk = !!c.sop.link && dias(c.sop.fecha) <= 366, capOk = (c.cap || []).filter(x => dias(x.fecha) <= 366);
+  const conteos = (FR.conteos || []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha)), ultCnt = conteos[conteos.length - 1] || null;
+  const fotosCnt = hayM && FR.calc !== undefined ? conteos.map(k => ({k, f: frFotoConteo(k)})) : [], fotoCnt = fotosCnt.length ? fotosCnt[fotosCnt.length - 1].f : null;
   const ultCierre = X ? X.serie.filter(s => s.d < X.corte).pop() || X.serie[0] : null, acc31 = (c.acc || []).filter(a => dias(a.fecha) <= 31);
   const req = [
     ["R2.3.1", "FEFO al 100% garantizado por la operativa diaria", sopOk && rec31.length >= 4 && recFefo === rec31.length,
@@ -6209,8 +6258,8 @@ PAGINAS.fr = {t: "2.3 - Gestión de Frescura", sinFiltros: true, r() {
       rec31.length ? `${nf0.format(palOk)} de ${nf0.format(pal)} pallets revisados con el frente completo (${fPct(pFrente)}, meta 100%).` : "Registrá los recorridos de frente de estiba (abajo)."],
     ["R2.3.3", "Todos los que intervienen en FEFO capacitados", capOk.length > 0 && capOk.length === (c.cap || []).length,
       (c.cap || []).length ? `${capOk.length} de ${(c.cap || []).length} personas con capacitación en FEFO del último año.` : "Cargá las personas capacitadas en FEFO (abajo)."],
-    ["R2.3.4", "SAI controlado todos los meses", !!(X && ultCierre && ultCierre.sai != null),
-      !hayM ? "Falta cargar el maestro de vida útil (abajo, Excel del frente de estiba)." : X && ultCierre ? `SAI al ${fechaCorta(frIso(ultCierre.d))}: ${fPct(ultCierre.sai)} · se calcula solo con el Kardex por lote al cierre de cada mes.` : "Todavía no hay Kardex por lote."],
+    ["R2.3.4", "SAI controlado todos los meses", !!(hayM && ultCnt && dias(ultCnt.fecha) <= 35),
+      !hayM ? "Falta cargar el maestro de vida útil (abajo, Excel del frente de estiba)." : ultCnt ? `SAI físico del conteo del ${fechaCorta(ultCnt.fecha)}: ${fPct(fotoCnt.sai)}${dias(ultCnt.fecha) > 35 ? " · tiene más de un mes: cargar el conteo de este mes" : ""}. El de Chess (${fPct(ultCierre?.sai)}) queda de referencia.` : "Falta el conteo físico con vencimiento del mes (tarjeta SAI físico). El SAI según Chess no alcanza: Chess asigna el lote por su cuenta."],
     ["R2.3.5", "SAI analizado con acciones y seguimiento de lo cercano al vencimiento", acc31.length > 0,
       `${acc31.length} acciones registradas en el último mes · ${(c.acc || []).filter(a => a.estado !== "Cerrada").length} abiertas en total.`]];
   const faltan = req.slice(1).filter(x => !x[2]).length, punt = !req[0][2] ? 0 : [5, 3, 1, 0, 0][faltan];
@@ -6226,15 +6275,52 @@ PAGINAS.fr = {t: "2.3 - Gestión de Frescura", sinFiltros: true, r() {
     doc23("Planilla de recorrido FEFO", c.docs?.recorrido, "R2.3.1 y R2.3.2"),
     doc23("Registro de capacitación FEFO", c.docs?.capacitacion, "R2.3.3"),
     el("span", {class: "nota", style: "margin:0"}, "El SAI (R2.3.4) y las acciones (R2.3.5) se ven y se registran en esta misma pestaña.")));
+  // ---- SAI físico (conteo con vencimiento)
+  if (hayM) {
+    const fiC = el("input", {type: "file", accept: ".xlsx,.xls,.csv", style: "display:none"}), iFec = el("input", {class: "inp", type: "date", value: new Date().toLocaleDateString("sv-SE"), style: "width:150px"});
+    fiC.addEventListener("change", async () => {
+      const f = fiC.files[0]; fiC.value = ""; if (!f) return;
+      try {
+        const filas = await frLeerConteo(f); if (!filas.length) return mostrarAviso("El archivo no tiene renglones con bultos contados.", "warn");
+        const lista = [...conteos.filter(k => k.fecha !== iFec.value), {fecha: iFec.value, archivo: f.name, filas, por: FB.a?.currentUser?.email || ""}].sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(-13);
+        if (await guardarCfg("fr_conteos", {lista}, `Conteo del ${fechaCorta(iFec.value)} cargado: ${filas.length} renglones.`)) { FR.conteos = lista; refrescar(); }
+      } catch (e) { mostrarAviso("No se pudo leer el conteo: " + e.message, "err"); }
+    });
+    const plantilla = () => {
+      const fs = (hoy?.filas || []).slice().sort((a, b) => a.cod - b.cod || a.vto - b.vto);
+      const dmy = v => { const t = String(v); return `${t.slice(6, 8)}/${t.slice(4, 6)}/${t.slice(0, 4)}`; };
+      csvDescarga(`conteo_con_vencimiento_${new Date().toLocaleDateString("sv-SE")}.csv`, ["Código", "Artículo", "Vencimiento", "Bultos según Chess", "Bultos contados", "Ubicación"],
+        fs.map(f => [f.cod, TZ.art[f.cod] || "", dmy(f.vto), nfB.format(f.b), "", ""]));
+    };
+    const meta = c.meta, fc = fotoCnt;
+    const crd = el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "SAI físico · conteo con vencimiento (R2.3.4)"),
+      el("div", {class: "nota", style: "margin:0 0 6px"}, "Como Chess asigna el lote por su cuenta, el SAI que vale es el del stock físico. En el recuento mensual se anota, además de los bultos, el vencimiento de cada pallet (sale del frente de estiba). 1) Descargá la planilla: trae cada artículo con los lotes que Chess cree que hay. 2) En el conteo se completa “Bultos contados” y se agregan renglones para los vencimientos que aparezcan y no estén. 3) Subila con la fecha del conteo."),
+      el("div", {style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap"},
+        el("button", {class: "btn", style: "margin:0", onclick: plantilla}, "Descargar planilla de conteo (CSV)"),
+        ed ? el("label", {}, "Fecha del conteo ", iFec) : null, ed ? el("button", {class: "btn prim", style: "margin:0", onclick: () => fiC.click()}, "Subir conteo (.xlsx / .csv)") : null, fiC));
+    if (fc) {
+      crd.append(el("div", {class: "tiles", style: "margin-top:8px"},
+        tile("SAI físico", el("span", {style: meta != null ? `color:${fc.sai > meta ? FR_COL.ven : FR_COL.ok}` : ""}, fPct(fc.sai)), `conteo del ${fechaCorta(ultCnt.fecha)} · ${fHL(fc.b.blo + fc.b.ven)} HL bloqueados o vencidos de ${fHL(fc.hl)} HL`),
+        tile("En prebloqueo", fPct(fc.pre), `${fHL(fc.b.pre)} HL`),
+        tile("Lote de Chess = físico", fPct(fc.exact), "de los bultos contados, en el mismo vencimiento que dice Chess", fc.exact != null && fc.exact < 0.9 ? "alerta" : ""),
+        tile("Sin vencimiento anotado", nfB.format(fc.sinVto), "bultos contados sin fecha (completar en el próximo conteo)", fc.sinVto ? "alerta" : "")));
+      crd.append(tablaSimple(["Conteo", "Renglones", "HL contados", "SAI físico", "Prebloqueo", "Lote Chess = físico", "Archivo"], fotosCnt.slice().reverse().map(({k, f}) => [fechaCorta(k.fecha), nf0.format(k.filas.length), fHL(f.hl),
+        el("b", {style: meta != null ? `color:${f.sai > meta ? FR_COL.ven : FR_COL.ok}` : ""}, fPct(f.sai)), fPct(f.pre), fPct(f.exact), k.archivo || ""]), 200));
+      const dif = fc.filas.filter(f => Math.abs(f.b - Math.max(0, f.chess)) >= 1).sort((a, b) => Math.abs(b.b - b.chess) - Math.abs(a.b - a.chess)).slice(0, 100);
+      if (dif.length) crd.append(el("details", {style: "margin-top:8px"}, el("summary", {style: "cursor:pointer"}, `Lotes donde el físico no coincide con Chess (${dif.length})`),
+        tablaSimple(["Artículo", "Vto", "Contado", "Chess", "Diferencia", "Estado"], dif.map(f => [tzArt(f.cod), fVto(f.vto), nfB.format(f.b), nfB.format(f.chess), nfB.format(f.b - f.chess), el("b", {style: `color:${FR_COL[f.est]}`}, FR_EST[f.est])]), 300)));
+    } else crd.append(el("div", {class: "nota", style: "margin-top:8px"}, "Todavía no hay conteos cargados."));
+    p.append(crd);
+  }
   // ---- SAI
   if (!hayM) p.append(el("div", {class: "card aviso-box amar"}, "Para calcular el SAI falta el maestro de vida útil: cargá el Excel del frente de estiba (hoja Maestro sku) en la tarjeta de abajo."));
   if (X && hoy) {
     const meta = c.meta, iMeta = numIn(meta != null ? meta * 100 : "", "ej. 2");
     const tot = hoy.hl + hoy.b.sd, proxBlo = hoy.filas.filter(f => f.est === "pre" && f.fBlo && frDias(f.fBlo, X.corte) <= 30);
-    p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "SAI · índice de antigüedad del stock (R2.3.4)"),
+    p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "SAI según Chess (referencia y tendencia)"),
       el("div", {class: "nota", style: "margin:0 0 6px"}, `Stock según Kardex por lote al ${fechaCorta(TZ.corte)} · ${rangoTxt(TZ.meses)}. Lotes con saldo negativo fuera del cálculo: ${nf0.format(hoy.neg)}.`),
       el("div", {class: "tiles"},
-        tile("SAI hoy", el("span", {style: meta != null ? `color:${hoy.sai > meta ? FR_COL.ven : FR_COL.ok}` : ""}, fPct(hoy.sai)), `${fHL(hoy.b.blo + hoy.b.ven)} HL bloqueados o vencidos de ${fHL(hoy.hl)} HL${meta != null ? ` · meta ≤ ${fPct(meta)}` : ""}`),
+        tile("SAI según Chess", el("span", {style: meta != null ? `color:${hoy.sai > meta ? FR_COL.ven : FR_COL.ok}` : ""}, fPct(hoy.sai)), `${fHL(hoy.b.blo + hoy.b.ven)} HL bloqueados o vencidos de ${fHL(hoy.hl)} HL${meta != null ? ` · meta ≤ ${fPct(meta)}` : ""}`),
         tile("Último cierre", fPct(ultCierre?.sai), ultCierre ? `al ${fechaCorta(frIso(ultCierre.d))}` : ""),
         tile("En prebloqueo", fPct(hoy.pre), `${fHL(hoy.b.pre)} HL · todavía se despachan, priorizar`),
         tile("Bloquean en 30 días", nf0.format(proxBlo.length) + " lotes", `${fHL(proxBlo.reduce((a, f) => a + f.hl, 0))} HL · plan de reacción`),
