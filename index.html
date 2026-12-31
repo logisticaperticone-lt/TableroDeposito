@@ -4210,9 +4210,17 @@ function abTipo(est, f, hoy) {
 }
 function abHoja(h, mes, R, hoy) {
   const cab = R[0] || [], ix = (...ps) => cab.findIndex(x => ps.some(p => norm(x).startsWith(p)));
-  const iPal = cab.findIndex(x => /^PALLETS(?! ORIG| RECIB)/.test(norm(x))), iOrig = ix("PALLETS ORIG"), iRec = ix("PALLETS RECIB");
+  const iPal = cab.findIndex(x => /^PALLETS(?! ORIG| RECIB)/.test(norm(x))), iOrig = ix("PALLETS ORIG");
+  let iRec = ix("PALLETS RECIB");
   const c = {sol: ix("SOLICITUD"), f: ix("DESPACHO"), neg: ix("NEGOCIO"), cen: ix("CENTRO", "UBICACION DE INICIO"), sku: ix("SKU"), det: ix("DETALLE"),
     bu: ix("BULTOS"), est: ix("ESTADO"), hl: ix("HL"), obs: ix("OBSERV"), dt: cab.findIndex(x => /^DT\b/.test(norm(x)))};
+  // DT: se leen los dígitos aunque la celda tenga formato de moneda ("$49,533,253" → 49533253)
+  const dts = s => (String(s ?? "").replace(/[$,\s]/g, "").match(/\d{6,}/g) || []).map(Number);
+  // hoja con los datos corridos una columna a la derecha desde Observaciones (se insertaron celdas sin mover el encabezado):
+  // si la columna DT casi no trae números y la de al lado sí, Observaciones, DT y Pallets recibidos se leen una columna más a la derecha
+  if (c.dt >= 0) { let n0 = 0, n1 = 0;
+    for (const r of R.slice(1)) { if (!abFecha(r[c.f])) continue; if (dts(r[c.dt]).length) n0++; if (dts(r[c.dt + 1]).length) n1++; }
+    if (n1 >= 3 && n1 > n0 * 3) { const ref = c.obs >= 0 ? c.obs : c.dt; for (const k of ["obs", "dt"]) if (c[k] >= ref) c[k]++; if (iRec >= ref) iRec++; AB.corridas = [...new Set([...(AB.corridas || []), h])]; } }
   const filas = [];
   for (const r of R.slice(1)) {
     const f = abFecha(r[c.f]), sku = parseInt(r[c.sku], 10);
@@ -4226,14 +4234,14 @@ function abHoja(h, mes, R, hoy) {
     const rec = iRec >= 0 && String(r[iRec] ?? "").trim() !== "" ? abNum(r[iRec]) : null;   // columna opcional "Pallets recibidos"
     const env = tipo === "prog" ? pal : tipo === "ok" ? (rec != null ? rec : noEnv ? 0 : pal) : 0;
     filas.push({hoja: h, mes, f, sol: r[c.sol] || "", neg: (r[c.neg] || "").trim() || "s/d", cen: (r[c.cen] || "").trim() || "s/d", sku, det: (r[c.det] || "").trim(),
-      pal, orig: o, rec, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(0, 1), dtEnv: (String(r[c.dt] ?? "").match(/\d{6,}/g) || []).map(Number).slice(1), tipo, ped, env,
+      pal, orig: o, rec, bu: abNum(r[c.bu]) || 0, hl: abNum(r[c.hl]) || 0, est: (r[c.est] || "").trim(), obs: (r[c.obs] || "").trim(), dt: dts(r[c.dt]).slice(0, 1), dtEnv: dts(r[c.dt]).slice(1), tipo, ped, env,
       falta: tipo === "prog" || tipo === "reprog" ? 0 : Math.max(0, ped - env), mas: tipo === "ok" ? Math.max(0, env - ped) : 0});
   }
   return filas;
 }
 async function cargarAbas(forzar) {
   if (AB.cargando || (AB.d && !forzar)) return;
-  AB.cargando = true; AB.error = null; refrescar();
+  AB.cargando = true; AB.error = null; AB.corridas = []; refrescar();
   try {
     const hoy = new Date().toISOString().slice(0, 10), ult = +hoy.slice(5, 7), hasta = +hoy.slice(0, 4) > AB_ANIO ? 12 : Math.min(12, ult + 1);
     const meses = Array.from({length: hasta}, (_, i) => String(i + 1).padStart(2, "0"));
@@ -5216,6 +5224,7 @@ PAGINAS.t1 = {t: "6.3 - Tiempo de Ciclo del Camión T1", sinFiltros: true, r() {
       AB.d ? seg([["f", "Por fecha"], ["pal", "Menos pallets primero"]], ordW, v => { ST.t1WOrd = v; }) : null, AB.d ? el("button", {class: "btn", onclick: expW}, "Descargar (CSV)") : null),
     !AB.d ? el("div", {class: "nota"}, "Leyendo la planilla de abastecimiento…") : el("div", {},
       el("div", {class: "nota", style: "margin:4px 0 6px"}, `${nf0.format(wpsM.length)} de ${nf0.format(dm.length)} camiones cruzados por TR INGRESO = DT de la planilla de abastecimiento. Promedio ${wpsPal == null ? "–" : nf1.format(wpsPal) + " pallets"}${tnProm != null ? " · " + nf1.format(tnProm) + " toneladas" : ""} por viaje · ${wpsBajo.length} viajes por debajo de ${M.wps} pallets (amarillo = baja, rojo = menos del 75% de la meta).`),
+      AB.corridas?.length ? el("div", {class: "aviso-box amar", style: "margin:0 0 6px"}, `En la planilla de abastecimiento, la hoja ${AB.corridas.join(", ")} tiene los datos corridos una columna a la derecha desde Observaciones (los títulos no coinciden con los datos): el tablero lo corrige al leer, pero conviene acomodarla.`) : null,
       sinCruce.length ? el("div", {class: "nota", style: "margin:0 0 6px"}, el("b", {}, `${sinCruce.length} sin cruzar: `), [...motS].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m} (${n})`).join(" · ")) : null,
       tablaSimple(["Fecha", "Patente", "Transporte", "Origen", "Producto", "TR ingreso", "Pallets", "HL", "Toneladas", "Estado"], viajes.map(x => { const [et, c] = wpsEst(x);
         return [fechaCorta(x.f), el("b", {}, x.pat), x.tr, x.ori, x.prod, x.triTxt || "–", x.wps ? el("b", {style: `color:${c}`}, nf0.format(x.wps.pal)) : "–", x.wps ? nf0.format(x.wps.hl) : "–", x.wps?.tn != null ? nf1.format(x.wps.tn) : "–",
