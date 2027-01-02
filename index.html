@@ -6760,6 +6760,7 @@ const recU = () => ST.recUni || "bu";
 const recFmt = (v, u = recU()) => u === "pe" ? fMonK(v) : u === "hl" ? fHL(v) : fInt(v);
 const recFmtS = (v, u = recU()) => (v > 0 ? "+" : v < 0 ? "−" : "") + recFmt(Math.abs(v), u);
 const recUTxt = (u = recU()) => u === "pe" ? "$" : u === "hl" ? "HL" : "bultos";
+const recCon = (v, u = recU()) => u === "pe" ? recFmt(v, u) : recFmt(v, u) + " " + recUTxt(u);
 function recResumen(fs, u = recU()) {
   let falt = 0, sobr = 0, sis = 0, n = 0, nd = 0, nf = 0, ns = 0;
   for (const f of fs) { const d = f.v(f.d, u), s = Math.max(0, f.v(f.sis, u)); n++; sis += s;
@@ -6847,10 +6848,10 @@ PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
   const sinP = u === "pe" ? F.filter(f => f.sinPrecio && Math.abs(f.d) >= 0.5).length : u === "hl" ? F.filter(f => f.sinHL && Math.abs(f.d) >= 0.5).length : 0;
   if (sinP) p.append(el("div", {class: "aviso-box amar"}, `${sinP} artículos con diferencia no tienen ${u === "pe" ? "precio en la lista" : "conversión a HL"}: en esta vista cuentan 0.`));
   p.append(el("div", {class: "tiles", style: "margin-top:14px"},
-    tile("Exactitud de inventario", fPct(T.exac), `${recFmt(T.abs, u)} ${recUTxt(u)} de diferencia sobre ${recFmt(T.sis, u)} en Chess`, T.exac >= 0.98 ? "mm-verde" : T.exac >= 0.95 ? "mm-amar" : "mm-rojo"),
+    tile("Exactitud de inventario", fPct(T.exac), `${recCon(T.abs, u)} de diferencia sobre ${recCon(T.sis, u)} en Chess`, T.exac >= 0.98 ? "mm-verde" : T.exac >= 0.95 ? "mm-amar" : "mm-rojo"),
     tile("SKUs con diferencia", `${fInt(T.nd)} de ${fInt(T.n)}`, `${fPct(T.n ? T.nd / T.n : null)} · ${fInt(T.nf)} con faltante · ${fInt(T.ns)} con sobrante`),
-    tile("Faltantes", recFmt(T.falt, u), `${recUTxt(u)} · contamos menos que Chess`, "mm-rojo"),
-    tile("Sobrantes", recFmt(T.sobr, u), `${recUTxt(u)} · contamos más que Chess`, "mm-verde"),
+    tile("Faltantes", recFmt(T.falt, u), `${u === "pe" ? "a precio de lista" : recUTxt(u)} · contamos menos que Chess`, "mm-rojo"),
+    tile("Sobrantes", recFmt(T.sobr, u), `${u === "pe" ? "a precio de lista" : recUTxt(u)} · contamos más que Chess`, "mm-verde"),
     tile("Neto a ajustar", recFmtS(T.neto, u), T.neto < 0 ? "más faltante que sobrante" : "más sobrante que faltante", T.neto < 0 ? "mm-rojo" : "")));
   // top
   p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Dónde estuvieron los desvíos", el("span", {class: "sub"}, ` · los 12 artículos con más faltante y con más sobrante, en ${recUTxt(u)} · el círculo es la clase ABC · pasá el mouse para ver el detalle`)),
@@ -6858,7 +6859,7 @@ PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
   // ABC
   const grABC = [["A", "Clase A"], ["B", "Clase B"], ["C", "Clase C"], ["X", "Sin venta en el período"]].map(([k, t]) => ({t, col: REC_COL[k], r: recResumen(F.filter(f => f.cl === k), u)})).filter(g => g.r.n);
   const A = grABC.find(g => g.t === "Clase A"), cA = recClases();
-  const frase = A && T.abs ? `La clase A son ${fInt(A.r.n)} de los ${fInt(T.n)} artículos contados (${fPct(A.r.n / T.n)}) y se llevan el ${fPct(A.r.abs / T.abs)} de la diferencia total (${recFmt(A.r.abs, u)} ${recUTxt(u)}). Su exactitud es ${fPct(A.r.exac)} contra ${fPct(T.exac)} del total.` : "";
+  const frase = A && T.abs ? `La clase A son ${fInt(A.r.n)} de los ${fInt(T.n)} artículos contados (${fPct(A.r.n / T.n)}) y se llevan el ${fPct(A.r.abs / T.abs)} de la diferencia total (${recCon(A.r.abs, u)}). Su exactitud es ${fPct(A.r.exac)} contra ${fPct(T.exac)} del total.` : "";
   p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Cruce con el ABC", el("span", {class: "sub"}, ` · clase por ${MEDIDAS[cA.med].t} de ${rangoTxt(cA.ms)} (pestaña Curva ABC)`)),
     frase ? el("div", {class: "aviso-box", style: "margin:4px 0 8px"}, frase) : null, recSvgGrupos(grABC, u),
     envLey([REC_COL.f, "Faltante"], [REC_COL.s, "Sobrante"]), recTablaGrupos(grABC, u, T)));
