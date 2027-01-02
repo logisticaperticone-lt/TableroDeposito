@@ -6722,7 +6722,7 @@ async function leerRecuento(file) {
     const H = a[h].map(norm), G = (a[h - 1] || []).map(norm), iA = H.findIndex(x => /^ART/.test(x)), iD = H.findIndex(x => /^DESCRIP/.test(x));
     let iR = G.findIndex(x => /RECUENTO|CONTADO|CONTEO/.test(x)), iS = G.findIndex(x => /STOCK|SISTEMA|CHESS/.test(x));
     if (iR < 0 || iS < 0) { const bs = H.map((x, i) => /^BULTOS/.test(x) ? i : -1).filter(i => i >= 0); iR = bs[0]; iS = bs[1]; }
-    if (!(iR >= 0 && iS >= 0)) throw new Error("No encuentro las columnas de RECUENTO y STOCK FISICO (bultos y unidades).");
+    if (!(iR >= 0 && iS >= 0)) continue;   // otra hoja (ej. FALTANTE / SOBRANTE / Códigos dobles): se busca la del recuento
     const iF = H.findIndex(x => x === "FECHA"), filas = []; let fecha = "";
     for (const r of a.slice(h + 1)) {
       const cod = parseInt(r?.[iA], 10); if (!cod) continue;
@@ -6731,7 +6731,14 @@ async function leerRecuento(file) {
     }
     if (!filas.length) throw new Error("La hoja no tiene artículos.");
     if (!fecha) { const m = file.name.match(/(\d{2})[-_.](\d{2})[-_.](\d{4})/); fecha = m ? `${m[3]}-${m[2]}-${m[1]}` : new Date().toLocaleDateString("sv-SE"); }
-    return {fecha, archivo: file.name, filas};
+    // hoja opcional "Códigos dobles": productos con varios códigos (título del producto y debajo sus códigos)
+    const grupos = [], nd = wb.SheetNames.find(x => /C[OÓ]DIGOS DOBLES/.test(norm(x)));
+    if (nd) { const b = X.utils.sheet_to_json(wb.Sheets[nd], {header: 1, raw: true, defval: null}); let g = null;
+      const hh = b.findIndex(r => (r || []).some(c => /^ART/.test(norm(c))) && (r || []).some(c => /^MOVIM/.test(norm(c))));
+      for (const r of b.slice(hh + 1)) { const a0 = r?.[0];
+        if (typeof a0 === "number" && g) g.c.push(a0);
+        else if (typeof a0 === "string" && a0.trim() && !r[1]) { g = {n: a0.trim(), c: []}; grupos.push(g); } } }
+    return {fecha, archivo: file.name, filas, grupos: grupos.filter(g => g.c.length > 1)};
   }
   throw new Error("No encontré la tabla del recuento (columnas Artículo, Descripción, Recuento y Stock físico).");
 }
@@ -6752,7 +6759,7 @@ function recFilas(rc) {
   return rc.filas.map(([cod, des, cb, cu, sb, su]) => {
     const ia = infoArt(cod, rc.fecha), cont = bultosDe(cb, cu, ia), sis = bultosDe(sb, su, ia), d = cont - sis, a = ia.a;
     const v = (bu, u) => u === "hl" ? bu * ia.hlB : u === "pe" ? bu * ia.precio : bu;
-    return {cod, des, cont, sis, d, v, cl: cls.get(cod) || "X", un: a?.unTxt || "(sin UN)", marca: a?.marcaAgr || "", sinPrecio: !ia.precio, sinHL: !ia.hlB,
+    return {cod, des, cont, sis, d, v, ub: ia.ub, cl: cls.get(cod) || "X", un: a?.unTxt || "(sin UN)", marca: a?.marcaAgr || "", sinPrecio: !ia.precio, sinHL: !ia.hlB,
       _txt: cod + " " + des};
   });
 }
@@ -6836,7 +6843,7 @@ PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
     head.append(el("div", {style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"}, el("button", {class: "btn prim", style: "margin:0", onclick: () => inp.click()}, "Subir Excel del recuento…"), inp,
       rc ? el("button", {class: "btn", style: "margin:0", onclick: async () => { if (!confirm(`¿Borrar el recuento del ${fechaCorta(rc.fecha)}?`)) return; await guardarRecuentos(REC.lista.filter(x => x.fecha !== rc.fecha), "Recuento borrado."); refrescar(); }}, "Borrar este recuento") : null));
     if (REC.prev) { const pv = REC.prev, fi = el("input", {class: "inp", type: "date", value: pv.fecha, style: "min-width:0"});
-      head.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${fInt(pv.filas.length)} artículos · fecha del recuento `, fi,
+      head.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${fInt(pv.filas.length)} artículos${pv.grupos?.length ? ` · ${pv.grupos.length} productos con varios códigos` : ""} · fecha del recuento `, fi,
         REC.lista.some(x => x.fecha === pv.fecha) ? el("span", {class: "nota", style: "margin:0 6px"}, "(reemplaza el de ese día)") : null,
         el("button", {class: "btn prim", style: "margin-left:8px", onclick: async () => { const n = {...pv, fecha: fi.value || pv.fecha, subido: new Date().toISOString(), por: FB?.a?.currentUser?.email || ""};
           if (await guardarRecuentos(REC.lista.filter(x => x.fecha !== n.fecha).concat([n]), "Recuento guardado.")) { REC.prev = null; ST.recSel = n.fecha; refrescar(); } }}, "Guardar"),
@@ -6866,6 +6873,38 @@ PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
   // UN
   const uns = [...new Set(F.map(f => f.un))], grUN = uns.map(k => ({t: k, r: recResumen(F.filter(f => f.un === k), u)})).sort((a, b) => b.r.abs - a.r.abs);
   p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Por unidad de negocio", el("span", {class: "sub"}, " · ordenado por diferencia absoluta")), recSvgGrupos(grUN, u), recTablaGrupos(grUN, u, T)));
+  // productos con varios códigos y movimientos para Chess
+  const grDe = new Map(); for (const g of rc.grupos || []) for (const c of g.c) grDe.set(c, g.n);
+  const bu2 = (x, ub) => { const a = Math.abs(x), b = Math.floor(a + 1e-9), u = ub > 0 ? Math.round((a - b) * ub) : 0; return u === ub && ub ? [b + 1, 0] : [b, u]; };
+  const buTxt = (x, ub) => { const [b, u] = bu2(x, ub); return (x < -1e-9 ? "−" : "") + (u ? `${fInt(b)} b ${u} u` : `${fInt(b)} b`); };
+  if ((rc.grupos || []).length) {
+    const FI = new Map(F.map(f => [f.cod, f]));
+    const card = el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Productos con varios códigos", el("span", {class: "sub"}, ` · ${rc.grupos.length} productos · lo contado se repartió entre sus códigos para ajustar lo menos posible`)),
+      el("div", {class: "nota", style: "margin:0 0 6px"}, "Cada código se deja igual a Chess si alcanza lo contado; la diferencia real del producto queda en un solo código. En verde el sobrante y en rojo el faltante que hay que cargar en Chess en cada código."));
+    const filas = [];
+    for (const g of rc.grupos) { const fs = g.c.map(c => FI.get(c)).filter(Boolean); if (!fs.length) continue;
+      const ts = fs.reduce((a, f) => a + f.sis, 0), tc = fs.reduce((a, f) => a + f.cont, 0), dn = tc - ts;
+      filas.push(el("tr", {}, el("td", {colspan: 5, style: "background:#f3f5f8;font-weight:700;text-align:left"}, g.n)));
+      for (const f of fs) { const mov = f.d >= 0.01 ? "SOBRANTE" : f.d <= -0.01 ? "FALTANTE" : "";
+        filas.push(el("tr", {}, el("td", {style: "text-align:left"}, `${f.cod} - ${f.des}`), el("td", {class: "num"}, buTxt(f.sis, f.ub)), el("td", {class: "num"}, buTxt(f.cont, f.ub)),
+          el("td", {style: `font-weight:700;color:${mov === "SOBRANTE" ? REC_COL.s : mov === "FALTANTE" ? REC_COL.f : "#8a94a3"}`}, mov || "queda igual"), el("td", {class: "num", style: mov ? "font-weight:700" : ""}, mov ? buTxt(Math.abs(f.d), f.ub) : ""))); }
+      filas.push(el("tr", {}, el("td", {style: "text-align:right;font-style:italic"}, "Total del producto"), el("td", {class: "num"}, buTxt(ts, fs[0].ub)), el("td", {class: "num"}, buTxt(tc, fs[0].ub)),
+        el("td", {style: "font-style:italic"}, Math.abs(dn) < 0.01 ? "parejo" : dn > 0 ? "neto sobrante" : "neto faltante"), el("td", {class: "num", style: "font-style:italic"}, Math.abs(dn) < 0.01 ? "" : buTxt(Math.abs(dn), fs[0].ub))));
+    }
+    card.append(el("div", {class: "tw", style: "max-height:520px"}, el("table", {class: "tt"}, el("thead", {}, el("tr", {}, ...["Código", "Chess", "Contado (asignado)", "Movimiento", "Cantidad"].map((t, j) => el("th", {style: j ? "" : "text-align:left"}, t)))),
+      el("tbody", {}, ...filas))));
+    p.append(card);
+  }
+  const colsMov = [{t: "Artículo", get: f => f.cod, asc: true}, {t: "Descripción", get: f => f.des, asc: true},
+    {t: "Bultos", get: f => bu2(f.d, f.ub)[0], num: true, fmt: fInt}, {t: "Unidades", get: f => bu2(f.d, f.ub)[1], num: true, fmt: v => v ? fInt(v) : ""},
+    {t: "$ (lista)", get: f => Math.abs(f.v(f.d, "pe")), num: true, fmt: v => v >= 1 ? fMonK(v) : ""}, {t: "Clase", get: f => f.cl === "X" ? null : f.cl, fmt: v => badge(v), asc: true},
+    {t: "Producto con varios códigos", get: f => grDe.get(f.cod) || "", asc: true}];
+  const FAL = F.filter(f => f.d <= -0.01), SOB = F.filter(f => f.d >= 0.01);
+  p.append(el("div", {class: "grid g2", style: "margin-top:14px"},
+    tablaPlana("recF|" + rc.fecha, "Movimiento de FALTANTE", ` · ${FAL.length} artículos · ${fInt(FAL.reduce((a, f) => a + Math.abs(f.d), 0))} bultos a descontar en Chess`, colsMov, FAL,
+      {orden: 2, asc: false, alto: 460, archivo: "FALTANTE " + rc.fecha, hoja: "FALTANTE", nota: "Lo que hay que descontar del stock de Chess, código por código (ya con los productos de varios códigos repartidos)."}),
+    tablaPlana("recS|" + rc.fecha, "Movimiento de SOBRANTE", ` · ${SOB.length} artículos · ${fInt(SOB.reduce((a, f) => a + f.d, 0))} bultos a sumar en Chess`, colsMov, SOB,
+      {orden: 2, asc: false, alto: 460, archivo: "SOBRANTE " + rc.fecha, hoja: "SOBRANTE", nota: "Lo que hay que sumar al stock de Chess, código por código."})));
   // detalle
   const cols = [
     {t: "Artículo", get: f => f.cod, asc: true}, {t: "Descripción", get: f => f.des, asc: true}, {t: "Clase", get: f => f.cl === "X" ? null : f.cl, fmt: v => badge(v), asc: true},
