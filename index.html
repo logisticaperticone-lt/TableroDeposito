@@ -6738,6 +6738,30 @@ async function leerRecuento(file) {
       for (const r of b.slice(hh + 1)) { const a0 = r?.[0];
         if (typeof a0 === "number" && g) g.c.push(a0);
         else if (typeof a0 === "string" && a0.trim() && !r[1]) { g = {n: a0.trim(), c: []}; grupos.push(g); } } }
+    // hojas opcionales FALTANTE y SOBRANTE: si están, mandan (son los movimientos que se cargan en Chess).
+    // Cada código queda contado = Chess ± su movimiento; los que no tienen movimiento quedan parejos con Chess.
+    const hojaMov = rx => { const nm = wb.SheetNames.find(x => rx.test(norm(x))); if (!nm) return null;
+      const b = X.utils.sheet_to_json(wb.Sheets[nm], {header: 1, raw: true, defval: null}), out = new Map();
+      const hh = b.findIndex(r => (r || []).some(c => /^ART/.test(norm(c))) && (r || []).some(c => /^BULTOS/.test(norm(c)))); if (hh < 0) return null;
+      const H2 = b[hh].map(norm), ia = H2.findIndex(x => /^ART/.test(x)), ib = H2.findIndex(x => /^BULTOS/.test(x)), iu = H2.findIndex(x => /^UNID/.test(x)), idd = H2.findIndex(x => /^DESCRIP/.test(x));
+      for (const r of b.slice(hh + 1)) { const cod = parseInt(r?.[ia], 10); if (!cod || typeof r[ia] !== "number") continue;
+        const bb = +r[ib] || 0, uu = iu >= 0 ? +r[iu] || 0 : 0; if (!bb && !uu) continue; out.set(cod, {b: Math.abs(bb), u: Math.abs(uu), d: String(r[idd] ?? "").trim()}); }
+      return out; };
+    const mF = hojaMov(/^FALTANTE/), mS = hojaMov(/^SOBRANTE/);
+    if (mF || mS) {
+      const sc = new Map(), nsc = wb.SheetNames.find(x => /^SIN CONTAR/.test(norm(x)));
+      if (nsc) { const b = X.utils.sheet_to_json(wb.Sheets[nsc], {header: 1, raw: true, defval: null});
+        const hh = b.findIndex(r => (r || []).some(c => /^ART/.test(norm(c))) && (r || []).some(c => /CHESS/.test(norm(c))));
+        if (hh >= 0) { const H2 = b[hh].map(norm), ia = H2.findIndex(x => /^ART/.test(x)), ib = H2.findIndex(x => /CHESS.*BULT/.test(x)), iu = H2.findIndex(x => /CHESS.*UNID/.test(x));
+          for (const r of b.slice(hh + 1)) { const cod = parseInt(r?.[ia], 10); if (cod && typeof r[ia] === "number") sc.set(cod, [+r[ib] || 0, +r[iu] || 0]); } } }
+      const mov = cod => { const f = mF?.get(cod), so = mS?.get(cod); return [(so?.b || 0) - (f?.b || 0), (so?.u || 0) - (f?.u || 0)]; };
+      for (const f of filas) { const [db, du] = mov(f[0]); f.push(f[2], f[3]); f[2] = f[4] + db; f[3] = f[5] + du; }
+      const ya = new Set(filas.map(f => f[0]));
+      for (const m of [mF, mS]) for (const [cod, x] of m || []) { if (ya.has(cod)) continue; ya.add(cod);
+        const [sb, su] = sc.get(cod) || (m === mF ? [x.b, x.u] : [0, 0]), [db, du] = mov(cod);
+        filas.push([cod, x.d.slice(0, 60), sb + db, su + du, sb, su, 0, 0]); }
+      return {fecha, archivo: file.name, filas, grupos: grupos.filter(g => g.c.length > 1), mov: true};
+    }
     return {fecha, archivo: file.name, filas, grupos: grupos.filter(g => g.c.length > 1)};
   }
   throw new Error("No encontré la tabla del recuento (columnas Artículo, Descripción, Recuento y Stock físico).");
@@ -6835,7 +6859,7 @@ PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
   // carga (admin)
   const head = el("div", {class: "card"}, el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Recuento"),
     L.length ? seg(L.map(x => [x.fecha, fechaCorta(x.fecha)]), ST.recSel, v => { ST.recSel = v; }) : el("span", {class: "pill"}, "todavía no hay recuentos cargados"),
-    rc ? el("span", {class: "nota", style: "margin:0"}, `${rc.archivo} · ${fInt(rc.filas.length)} artículos`) : null, el("span", {style: "flex:1"}),
+    rc ? el("span", {class: "nota", style: "margin:0"}, `${rc.archivo} · ${fInt(rc.filas.length)} artículos${rc.mov ? " · las diferencias son los movimientos de FALTANTE y SOBRANTE del Excel" : ""}`) : null, el("span", {style: "flex:1"}),
     el("b", {class: "lb"}, "Ver en"), seg([["bu", "Bultos"], ["hl", "HL"], ["pe", "$ (lista)"]], recU(), v => { ST.recUni = v; })));
   if (D.esAdmin) {
     const inp = el("input", {type: "file", accept: ".xlsx,.xls", style: "display:none", onchange: async e => { const f = e.target.files[0]; if (!f) return; REC.msg = "";
@@ -6843,7 +6867,7 @@ PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
     head.append(el("div", {style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"}, el("button", {class: "btn prim", style: "margin:0", onclick: () => inp.click()}, "Subir Excel del recuento…"), inp,
       rc ? el("button", {class: "btn", style: "margin:0", onclick: async () => { if (!confirm(`¿Borrar el recuento del ${fechaCorta(rc.fecha)}?`)) return; await guardarRecuentos(REC.lista.filter(x => x.fecha !== rc.fecha), "Recuento borrado."); refrescar(); }}, "Borrar este recuento") : null));
     if (REC.prev) { const pv = REC.prev, fi = el("input", {class: "inp", type: "date", value: pv.fecha, style: "min-width:0"});
-      head.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${fInt(pv.filas.length)} artículos${pv.grupos?.length ? ` · ${pv.grupos.length} productos con varios códigos` : ""} · fecha del recuento `, fi,
+      head.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${fInt(pv.filas.length)} artículos${pv.mov ? " · con movimientos de FALTANTE y SOBRANTE" : ""}${pv.grupos?.length ? ` · ${pv.grupos.length} productos con varios códigos` : ""} · fecha del recuento `, fi,
         REC.lista.some(x => x.fecha === pv.fecha) ? el("span", {class: "nota", style: "margin:0 6px"}, "(reemplaza el de ese día)") : null,
         el("button", {class: "btn prim", style: "margin-left:8px", onclick: async () => { const n = {...pv, fecha: fi.value || pv.fecha, subido: new Date().toISOString(), por: FB?.a?.currentUser?.email || ""};
           if (await guardarRecuentos(REC.lista.filter(x => x.fecha !== n.fecha).concat([n]), "Recuento guardado.")) { REC.prev = null; ST.recSel = n.fecha; refrescar(); } }}, "Guardar"),
