@@ -173,6 +173,7 @@ tr.tachado td{text-decoration:line-through;opacity:.5}
 .ctrl b.lb{font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.3px}
 .aviso-box{border-radius:6px;padding:7px 12px;margin:0 0 12px;font-size:12.5px}
 .aviso-box.amar{background:#fff6db;border:1px solid #f2d27a;color:#6b5000}
+.tt td.rec-neg{color:#d64545;font-weight:600}.tt td.rec-pos{color:#2fae6b;font-weight:600}
 .aviso-box.rojo{background:#fdecea;border:1px solid #f1a9a0;color:#8a1f12}
 .aviso-box.azul{background:#eef5fe;border:1px solid #b9d6fb;color:#1d4ed8}
 .tile.tA{border-left-color:var(--cA)} .tile.tB{border-left-color:var(--cB)} .tile.tC{border-left-color:var(--cC)}
@@ -6699,6 +6700,188 @@ PAGINAS.gop = {t: "4.5 - GOPs", sinFiltros: true, r() {
   p.append(cardDef);
   return p;
 }};
+// ============================================================================ RECUENTOS (conteo físico de toda la cancha contra el stock de Chess)
+// Excel del recuento: Artículo, Descripción, RECUENTO (bultos, unids) y STOCK FISICO de Chess (bultos, unids). Lo sube un admin;
+// queda en deposito_config/recuentos (un renglón por recuento). Se valoriza con la lista de precios y se cruza con el ABC.
+const REC = {lista: null, cargando: null, prev: null, msg: ""};
+const REC_COL = {f: "#d64545", s: "#2fae6b", A: "#c0392b", B: "#e0a100", C: "#3b6fb6", X: "#9aa3af"};
+async function cargarRecuentos() {
+  if (REC.lista || REC.cargando) return;
+  REC.cargando = (async () => {
+    if (LOCAL()) { REC.lista = []; return; }
+    const d = (await FB.fs.getDoc(FB.fs.doc(FB.db, COL_CFG, "recuentos"))).data();
+    REC.lista = d?.l ? JSON.parse(d.l) : [];
+  })().catch(e => { REC.msg = "No pude leer los recuentos: " + e.message; REC.lista = []; }).finally(() => { REC.cargando = null; refrescar(); });
+}
+async function leerRecuento(file) {
+  const X = await libXLSX(), wb = X.read(await file.arrayBuffer(), {type: "array", cellDates: true});
+  for (const n of wb.SheetNames) {
+    const a = X.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: null});
+    const h = a.findIndex(r => (r || []).some(c => /^ART/.test(norm(c))) && (r || []).some(c => /^DESCRIP/.test(norm(c))));
+    if (h < 0) continue;
+    const H = a[h].map(norm), G = (a[h - 1] || []).map(norm), iA = H.findIndex(x => /^ART/.test(x)), iD = H.findIndex(x => /^DESCRIP/.test(x));
+    let iR = G.findIndex(x => /RECUENTO|CONTADO|CONTEO/.test(x)), iS = G.findIndex(x => /STOCK|SISTEMA|CHESS/.test(x));
+    if (iR < 0 || iS < 0) { const bs = H.map((x, i) => /^BULTOS/.test(x) ? i : -1).filter(i => i >= 0); iR = bs[0]; iS = bs[1]; }
+    if (!(iR >= 0 && iS >= 0)) throw new Error("No encuentro las columnas de RECUENTO y STOCK FISICO (bultos y unidades).");
+    const iF = H.findIndex(x => x === "FECHA"), filas = []; let fecha = "";
+    for (const r of a.slice(h + 1)) {
+      const cod = parseInt(r?.[iA], 10); if (!cod) continue;
+      if (!fecha && iF >= 0 && r[iF] instanceof Date) fecha = r[iF].toLocaleDateString("sv-SE");
+      filas.push([cod, String(r[iD] ?? "").trim().slice(0, 60), +r[iR] || 0, +r[iR + 1] || 0, +r[iS] || 0, +r[iS + 1] || 0]);
+    }
+    if (!filas.length) throw new Error("La hoja no tiene artículos.");
+    if (!fecha) { const m = file.name.match(/(\d{2})[-_.](\d{2})[-_.](\d{4})/); fecha = m ? `${m[3]}-${m[2]}-${m[1]}` : new Date().toLocaleDateString("sv-SE"); }
+    return {fecha, archivo: file.name, filas};
+  }
+  throw new Error("No encontré la tabla del recuento (columnas Artículo, Descripción, Recuento y Stock físico).");
+}
+async function guardarRecuentos(lista, aviso) {
+  if (!(await guardarCfg("recuentos", {l: JSON.stringify(lista)}, aviso))) return false;
+  REC.lista = lista; return true;
+}
+// clase ABC de cada código (la del producto/familia si el ABC está por familia), con la medida y el período de la pestaña Curva ABC
+function recClases() {
+  const med = ST.medida, ms = periodo(med), out = new Map();
+  if (!ms.length) return {out, med, ms};
+  const R = calcABC(med, ms, null), E = ENT();
+  E.forEach((e, j) => { const cl = R.map.get(j)?.cl; if (cl) for (const a of e.arts) out.set(D.A[a].cod, cl); });
+  return {out, med, ms};
+}
+function recFilas(rc) {
+  const {out: cls} = recClases();
+  return rc.filas.map(([cod, des, cb, cu, sb, su]) => {
+    const ia = infoArt(cod, rc.fecha), cont = bultosDe(cb, cu, ia), sis = bultosDe(sb, su, ia), d = cont - sis, a = ia.a;
+    const v = (bu, u) => u === "hl" ? bu * ia.hlB : u === "pe" ? bu * ia.precio : bu;
+    return {cod, des, cont, sis, d, v, cl: cls.get(cod) || "X", un: a?.unTxt || "(sin UN)", marca: a?.marcaAgr || "", sinPrecio: !ia.precio, sinHL: !ia.hlB,
+      _txt: cod + " " + des};
+  });
+}
+const recU = () => ST.recUni || "bu";
+const recFmt = (v, u = recU()) => u === "pe" ? fMonK(v) : u === "hl" ? fHL(v) : fInt(v);
+const recFmtS = (v, u = recU()) => (v > 0 ? "+" : v < 0 ? "−" : "") + recFmt(Math.abs(v), u);
+const recUTxt = (u = recU()) => u === "pe" ? "$" : u === "hl" ? "HL" : "bultos";
+function recResumen(fs, u = recU()) {
+  let falt = 0, sobr = 0, sis = 0, n = 0, nd = 0, nf = 0, ns = 0;
+  for (const f of fs) { const d = f.v(f.d, u), s = Math.max(0, f.v(f.sis, u)); n++; sis += s;
+    if (Math.abs(f.d) >= 0.5) { nd++; if (d < 0) { falt -= d; nf++; } else { sobr += d; ns++; } } }
+  return {n, nd, nf, ns, falt, sobr, neto: sobr - falt, abs: falt + sobr, sis, exac: sis > 0 ? Math.max(0, 1 - (falt + sobr) / sis) : null};
+}
+// barras divergentes: faltantes a la izquierda (rojo), sobrantes a la derecha (verde)
+function recSvgTop(fs, u, k = 12) {
+  const fal = fs.filter(f => f.d <= -0.5).sort((a, b) => a.v(a.d, u) - b.v(b.d, u)).slice(0, k), sob = fs.filter(f => f.d >= 0.5).sort((a, b) => b.v(b.d, u) - a.v(a.d, u)).slice(0, k);
+  const mx = Math.max(1e-9, ...fal.map(f => -f.v(f.d, u)), ...sob.map(f => f.v(f.d, u))), W = 1100, rh = 24, H = Math.max(fal.length, sob.length) * rh + 30, mid = W / 2, lab = 250, bw = mid - lab - 60;
+  const esc = s => envEsc(String(s)), nom = f => esc((f.cod + " · " + f.des).slice(0, 38));
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">`,
+    `<text x="${mid - 10}" y="14" font-size="12" font-weight="700" text-anchor="end" fill="${REC_COL.f}">Faltantes (contamos menos que Chess)</text>`,
+    `<text x="${mid + 10}" y="14" font-size="12" font-weight="700" fill="${REC_COL.s}">Sobrantes (contamos más que Chess)</text>`,
+    `<line x1="${mid}" x2="${mid}" y1="22" y2="${H}" stroke="#d0d5dd"/>`];
+  fal.forEach((f, i) => { const y = 26 + i * rh, w = -f.v(f.d, u) / mx * bw;
+    s.push(`<g><title>${esc(f.cod + " - " + f.des)}\nChess ${fInt(f.sis)} · contado ${fInt(f.cont)} bultos\nDiferencia ${recFmtS(f.v(f.d, u), u)} ${recUTxt(u)} · clase ${f.cl === "X" ? "sin venta" : f.cl}</title>`,
+      `<text x="${lab - 4}" y="${y + 15}" font-size="11" text-anchor="end" fill="#24324a">${nom(f)}</text>`,
+      `<rect x="${mid - 6 - w}" y="${y + 3}" width="${w}" height="${rh - 8}" rx="3" fill="${REC_COL.f}"/>`,
+      `<text x="${mid - 10 - w}" y="${y + 15}" font-size="10.5" text-anchor="end" fill="#5b6472">${esc(recFmt(-f.v(f.d, u), u))}</text>`,
+      `<circle cx="${lab + 8}" cy="${y + 11}" r="7" fill="${REC_COL[f.cl]}"/><text x="${lab + 8}" y="${y + 14.5}" font-size="9" font-weight="700" text-anchor="middle" fill="#fff">${f.cl === "X" ? "–" : f.cl}</text></g>`); });
+  sob.forEach((f, i) => { const y = 26 + i * rh, w = f.v(f.d, u) / mx * bw;
+    s.push(`<g><title>${esc(f.cod + " - " + f.des)}\nChess ${fInt(f.sis)} · contado ${fInt(f.cont)} bultos\nDiferencia ${recFmtS(f.v(f.d, u), u)} ${recUTxt(u)} · clase ${f.cl === "X" ? "sin venta" : f.cl}</title>`,
+      `<rect x="${mid + 6}" y="${y + 3}" width="${w}" height="${rh - 8}" rx="3" fill="${REC_COL.s}"/>`,
+      `<text x="${mid + 10 + w}" y="${y + 15}" font-size="10.5" fill="#5b6472">${esc(recFmt(f.v(f.d, u), u))}</text>`,
+      `<circle cx="${W - lab - 8}" cy="${y + 11}" r="7" fill="${REC_COL[f.cl]}"/><text x="${W - lab - 8}" y="${y + 14.5}" font-size="9" font-weight="700" text-anchor="middle" fill="#fff">${f.cl === "X" ? "–" : f.cl}</text>`,
+      `<text x="${W - lab + 4}" y="${y + 15}" font-size="11" fill="#24324a">${nom(f)}</text></g>`); });
+  s.push("</svg>");
+  return el("div", {html: s.join("")});
+}
+// barras por grupo (clase ABC o UN): faltante y sobrante lado a lado
+function recSvgGrupos(gr, u) {
+  const W = 1100, H = 190, L = 70, top = 18, bot = 30, n = gr.length, aw = (W - L) / n, bw = Math.min(70, aw / 3);
+  const mx = Math.max(1e-9, ...gr.flatMap(g => [g.r.falt, g.r.sobr])), y = v => top + (1 - v / mx) * (H - top - bot), esc = s => envEsc(String(s));
+  const s = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">`];
+  for (let j = 0; j <= 2; j++) { const v = mx * j / 2; s.push(`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#eef1f5"/><text x="${L - 6}" y="${y(v) + 3}" font-size="10" text-anchor="end" fill="#8a94a3">${esc(recFmt(v, u))}</text>`); }
+  gr.forEach((g, i) => { const cx = L + aw * i + aw / 2;
+    [[g.r.falt, REC_COL.f, -1], [g.r.sobr, REC_COL.s, 0]].forEach(([v, c, o]) => { if (!(v > 0)) return; const x = cx + o * bw + (o ? -2 : 2), yy = y(v);
+      s.push(`<rect x="${x}" y="${yy}" width="${bw}" height="${H - bot - yy}" rx="3" fill="${c}"/><text x="${x + bw / 2}" y="${yy - 4}" font-size="10" text-anchor="middle" fill="#5b6472">${esc(recFmt(v, u))}</text>`); });
+    s.push(`<text x="${cx}" y="${H - 10}" font-size="12" font-weight="700" text-anchor="middle" fill="${g.col || "#24324a"}">${esc(g.t)}</text>`); });
+  s.push(`<line x1="${L}" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#d0d5dd"/></svg>`);
+  return el("div", {html: s.join("")});
+}
+function recTablaGrupos(gr, u, tot) {
+  return tablaSimple(["", "SKUs contados", "SKUs con diferencia", "% con diferencia", `Faltante (${recUTxt(u)})`, `Sobrante (${recUTxt(u)})`, "Neto", "Diferencia absoluta", "% de la diferencia total", "Exactitud"],
+    gr.map(g => [el("b", {style: `color:${g.col || "#24324a"}`}, g.t), fInt(g.r.n), fInt(g.r.nd), fPct(g.r.n ? g.r.nd / g.r.n : null),
+      el("span", {style: `color:${REC_COL.f}`}, recFmt(g.r.falt, u)), el("span", {style: `color:${REC_COL.s}`}, recFmt(g.r.sobr, u)), recFmtS(g.r.neto, u),
+      el("b", {}, recFmt(g.r.abs, u)), fPct(tot.abs ? g.r.abs / tot.abs : null), el("b", {style: g.r.exac == null ? "" : `color:${g.r.exac >= 0.98 ? REC_COL.s : g.r.exac >= 0.95 ? "#e0a100" : REC_COL.f}`}, fPct(g.r.exac))]), 400);
+}
+PAGINAS.rec = {t: "Recuentos", sinFiltros: true, r() {
+  const p = el("div");
+  if (!asegurarMermas()) return el("div", {class: "card"}, "Cargando la lista de precios…");
+  cargarRecuentos();
+  if (!REC.lista) return el("div", {class: "card"}, "Cargando los recuentos…");
+  const it = [["Qué es", "El recuento de toda la cancha: cuántos bultos contamos de cada artículo contra lo que dice el stock de Chess. Faltante = contamos menos que Chess; sobrante = contamos más."],
+    ["Exactitud", "1 − (faltantes + sobrantes) / stock de Chess, en la unidad elegida. Es la confiabilidad de inventario que pide el toolkit (meta de referencia: 98% o más)."],
+    ["Cruce con el ABC", `La clase de cada artículo es la de la pestaña Curva ABC (${MEDIDAS[ST.medida].t}, ${rangoTxt(periodo(ST.medida))}${esFam() ? ", por producto" : ""}). Si las diferencias se concentran en la clase A, el problema está en lo que más rota: picking, cargas y devoluciones.`],
+    ["Cómo se carga", "Subí el Excel del recuento (el que trae RECUENTO y STOCK FISICO en bultos y unidades). Cada recuento queda guardado con su fecha; el mismo día se reemplaza."]];
+  const ay = el("details", {class: "ayuda"}, el("summary", {}, "📖 Cómo leer esta pestaña"), el("div", {class: "ayuda-g"}, ...it.map(([t, h]) => el("div", {}, el("b", {}, t), el("div", {}, h)))));
+  p.append(ay);
+  if (REC.msg) p.append(el("div", {class: "aviso-box amar"}, REC.msg));
+  const L = REC.lista.slice().sort((a, b) => b.fecha.localeCompare(a.fecha));
+  if (!L.some(x => x.fecha === ST.recSel)) ST.recSel = L[0]?.fecha;
+  const rc = L.find(x => x.fecha === ST.recSel);
+  // carga (admin)
+  const head = el("div", {class: "card"}, el("div", {style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("h3", {style: "margin:0"}, "Recuento"),
+    L.length ? seg(L.map(x => [x.fecha, fechaCorta(x.fecha)]), ST.recSel, v => { ST.recSel = v; }) : el("span", {class: "pill"}, "todavía no hay recuentos cargados"),
+    rc ? el("span", {class: "nota", style: "margin:0"}, `${rc.archivo} · ${fInt(rc.filas.length)} artículos`) : null, el("span", {style: "flex:1"}),
+    el("b", {class: "lb"}, "Ver en"), seg([["bu", "Bultos"], ["hl", "HL"], ["pe", "$ (lista)"]], recU(), v => { ST.recUni = v; })));
+  if (D.esAdmin) {
+    const inp = el("input", {type: "file", accept: ".xlsx,.xls", style: "display:none", onchange: async e => { const f = e.target.files[0]; if (!f) return; REC.msg = "";
+      try { REC.prev = await leerRecuento(f); } catch (err) { REC.prev = null; REC.msg = err.message; } refrescar(); }});
+    head.append(el("div", {style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"}, el("button", {class: "btn prim", style: "margin:0", onclick: () => inp.click()}, "Subir Excel del recuento…"), inp,
+      rc ? el("button", {class: "btn", style: "margin:0", onclick: async () => { if (!confirm(`¿Borrar el recuento del ${fechaCorta(rc.fecha)}?`)) return; await guardarRecuentos(REC.lista.filter(x => x.fecha !== rc.fecha), "Recuento borrado."); refrescar(); }}, "Borrar este recuento") : null));
+    if (REC.prev) { const pv = REC.prev, fi = el("input", {class: "inp", type: "date", value: pv.fecha, style: "min-width:0"});
+      head.append(el("div", {class: "aviso-box", style: "margin-top:10px"}, el("b", {}, pv.archivo), ` · ${fInt(pv.filas.length)} artículos · fecha del recuento `, fi,
+        REC.lista.some(x => x.fecha === pv.fecha) ? el("span", {class: "nota", style: "margin:0 6px"}, "(reemplaza el de ese día)") : null,
+        el("button", {class: "btn prim", style: "margin-left:8px", onclick: async () => { const n = {...pv, fecha: fi.value || pv.fecha, subido: new Date().toISOString(), por: FB?.a?.currentUser?.email || ""};
+          if (await guardarRecuentos(REC.lista.filter(x => x.fecha !== n.fecha).concat([n]), "Recuento guardado.")) { REC.prev = null; ST.recSel = n.fecha; refrescar(); } }}, "Guardar"),
+        el("button", {class: "btn", onclick: () => { REC.prev = null; refrescar(); }}, "Cancelar"))); }
+  }
+  p.append(head);
+  if (!rc) return p;
+  const u = recU(), F = recFilas(rc), T = recResumen(F, u);
+  const sinP = u === "pe" ? F.filter(f => f.sinPrecio && Math.abs(f.d) >= 0.5).length : u === "hl" ? F.filter(f => f.sinHL && Math.abs(f.d) >= 0.5).length : 0;
+  if (sinP) p.append(el("div", {class: "aviso-box amar"}, `${sinP} artículos con diferencia no tienen ${u === "pe" ? "precio en la lista" : "conversión a HL"}: en esta vista cuentan 0.`));
+  p.append(el("div", {class: "tiles", style: "margin-top:14px"},
+    tile("Exactitud de inventario", fPct(T.exac), `${recFmt(T.abs, u)} ${recUTxt(u)} de diferencia sobre ${recFmt(T.sis, u)} en Chess`, T.exac >= 0.98 ? "mm-verde" : T.exac >= 0.95 ? "mm-amar" : "mm-rojo"),
+    tile("SKUs con diferencia", `${fInt(T.nd)} de ${fInt(T.n)}`, `${fPct(T.n ? T.nd / T.n : null)} · ${fInt(T.nf)} con faltante · ${fInt(T.ns)} con sobrante`),
+    tile("Faltantes", recFmt(T.falt, u), `${recUTxt(u)} · contamos menos que Chess`, "mm-rojo"),
+    tile("Sobrantes", recFmt(T.sobr, u), `${recUTxt(u)} · contamos más que Chess`, "mm-verde"),
+    tile("Neto a ajustar", recFmtS(T.neto, u), T.neto < 0 ? "más faltante que sobrante" : "más sobrante que faltante", T.neto < 0 ? "mm-rojo" : "")));
+  // top
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Dónde estuvieron los desvíos", el("span", {class: "sub"}, ` · los 12 artículos con más faltante y con más sobrante, en ${recUTxt(u)} · el círculo es la clase ABC · pasá el mouse para ver el detalle`)),
+    recSvgTop(F, u)));
+  // ABC
+  const grABC = [["A", "Clase A"], ["B", "Clase B"], ["C", "Clase C"], ["X", "Sin venta en el período"]].map(([k, t]) => ({t, col: REC_COL[k], r: recResumen(F.filter(f => f.cl === k), u)})).filter(g => g.r.n);
+  const A = grABC.find(g => g.t === "Clase A"), cA = recClases();
+  const frase = A && T.abs ? `La clase A son ${fInt(A.r.n)} de los ${fInt(T.n)} artículos contados (${fPct(A.r.n / T.n)}) y se llevan el ${fPct(A.r.abs / T.abs)} de la diferencia total (${recFmt(A.r.abs, u)} ${recUTxt(u)}). Su exactitud es ${fPct(A.r.exac)} contra ${fPct(T.exac)} del total.` : "";
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Cruce con el ABC", el("span", {class: "sub"}, ` · clase por ${MEDIDAS[cA.med].t} de ${rangoTxt(cA.ms)} (pestaña Curva ABC)`)),
+    frase ? el("div", {class: "aviso-box", style: "margin:4px 0 8px"}, frase) : null, recSvgGrupos(grABC, u),
+    envLey([REC_COL.f, "Faltante"], [REC_COL.s, "Sobrante"]), recTablaGrupos(grABC, u, T)));
+  // UN
+  const uns = [...new Set(F.map(f => f.un))], grUN = uns.map(k => ({t: k, r: recResumen(F.filter(f => f.un === k), u)})).sort((a, b) => b.r.abs - a.r.abs);
+  p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Por unidad de negocio", el("span", {class: "sub"}, " · ordenado por diferencia absoluta")), recSvgGrupos(grUN, u), recTablaGrupos(grUN, u, T)));
+  // detalle
+  const cols = [
+    {t: "Artículo", get: f => f.cod, asc: true}, {t: "Descripción", get: f => f.des, asc: true}, {t: "Clase", get: f => f.cl === "X" ? null : f.cl, fmt: v => badge(v), asc: true},
+    {t: "Unidad de negocio", get: f => f.un, asc: true}, {t: "Chess (bultos)", get: f => f.sis, fmt: v => nf1.format(v), num: true}, {t: "Contado (bultos)", get: f => f.cont, fmt: v => nf1.format(v), num: true},
+    {t: "Diferencia (bultos)", get: f => f.d, fmt: v => Math.abs(v) < 0.05 ? "✓" : (v > 0 ? "+" : "") + nf1.format(v), num: true, cls: v => v <= -0.5 ? "rec-neg" : v >= 0.5 ? "rec-pos" : ""},
+    {t: "Diferencia HL", get: f => f.v(f.d, "hl"), fmt: v => Math.abs(v) < 0.005 ? "" : (v > 0 ? "+" : "") + fHL(v), num: true},
+    {t: "Diferencia $", get: f => f.v(f.d, "pe"), fmt: v => Math.abs(v) < 1 ? "" : (v > 0 ? "+" : "−") + fMonK(Math.abs(v)), num: true},
+    {t: "% sobre Chess", get: f => f.sis > 0 ? f.d / f.sis : null, fmt: v => v == null ? "" : (v > 0 ? "+" : "") + fPct(v), num: true}];
+  p.append(tablaPlana("rec|" + rc.fecha, "Detalle por artículo", `${fInt(F.length)} artículos · ordenado por diferencia`, cols, F, {orden: 6, asc: true, alto: 560, archivo: "Recuento " + rc.fecha, estilo: "margin-top:14px"}));
+  // evolución (si hay más de un recuento)
+  if (L.length > 1) {
+    const ev = L.slice().reverse().map(x => ({x, r: recResumen(recFilas(x), u)}));
+    p.append(el("div", {class: "card", style: "margin-top:14px"}, el("h3", {}, "Evolución de los recuentos"),
+      tablaSimple(["Fecha", "SKUs", "Con diferencia", "Faltante", "Sobrante", "Neto", "Exactitud"], ev.map(({x, r}) => [fechaCorta(x.fecha), fInt(r.n), fInt(r.nd), recFmt(r.falt, u), recFmt(r.sobr, u), recFmtS(r.neto, u), fPct(r.exac)]), 300)));
+  }
+  return p;
+}};
 PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
   const p = el("div");
   p.append(el("div", {class: "card"}, el("h3", {style: "margin:0 0 4px"}, "📥 Descargar bases"),
@@ -6737,7 +6920,7 @@ PAGINAS.bases = {t: "📥 Descargar Bases", sinFiltros: true, r() {
     el("a", {class: "btn", href: `https://docs.google.com/spreadsheets/d/${AB_ID}/edit`, target: "_blank"}, "Abastecimiento 2026")));
   return p;
 }};
-const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_dia", "env_cruce", "env_deuda", "env_33"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "4.5 GOPs (Gestión)", ks: ["gop"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
+const GRUPOS = [{t: "KPIs depósito", ks: ["kpi"]}, {t: "Ventas", ks: ["v_diario", "v_perf", "v_evol", "v_comp"]}, {t: "ABC", ks: ["abc", "canchas", "layout", "cierres"]}, {t: "Recuentos", ks: ["rec"]}, {t: "Devoluciones", ks: ["dev"]}, {t: "3.4 Registro y Prevención de Pérdidas (M)", ks: ["mm_res", "mm_34", "mm_stock", "mm_mov", "mm_ldp"]}, {t: "Envases y CHEP", ks: ["env_res", "env_dia", "env_cruce", "env_deuda", "env_33"]}, {t: "2.3 Gestión de Frescura", ks: ["fr"]}, {t: "3.2 Trazabilidad", ks: ["tz"]}, {t: "Gestión de Abastecimiento", ks: ["acc", "abas", "ped", "t61", "t62", "t1"]}, {t: "4.5 GOPs (Gestión)", ks: ["gop"]}, {t: "📥 Descargar Bases", ks: ["bases"]}, {t: "⚙ Ajustes", ks: ["ajustes"]}];
 const ORDEN_PAG = GRUPOS.flatMap(g => g.ks);
 const grupoDe = k => GRUPOS.find(g => g.ks.includes(k));
 function dibujarTabs() {
